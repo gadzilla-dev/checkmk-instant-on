@@ -1,86 +1,92 @@
-# HPE Instant On in Checkmk überwachen
+# Monitor HPE Instant On with Checkmk
 
-> **English summary:** An read-only Checkmk plugin (2.3 or newer) for HPE Networking Instant On. It monitors sites, access points and switches through the cloud portal. The setup rule and this guide are currently in German. Not affiliated with HPE.
+An read-only Checkmk plugin for sites, access points and switches in the HPE Networking Instant On cloud portal.
 
-Version 0.9.1, für Checkmk ab 2.3. Pro Kunde sind vier Schritte nötig.
+Version 0.9.1, for Checkmk 2.3 or newer. Each customer takes four steps.
 
-## Neuen Kunden einrichten
+> **Note:** The setup rule and many service messages are currently in German. This guide gives the German label in parentheses where you need it.
 
-**1. Portal-Konto anlegen.** Registriere auf `portal.instant-on.hpe.com` ein eigenes Konto für Checkmk, ohne Zwei-Faktor-Anmeldung. Füge es dann bei jedem Standort des Kunden unter **Standort > Verwaltungskonten** mit der Rolle **Zuschauer** hinzu.
+## Set up a new customer
 
-**2. Portal-Host anlegen.** Lege im Ordner des Kunden einen Host an, zum Beispiel `kunde-instant-on-portal`:
+**1. Create a portal account.** Register a separate account for Checkmk at `portal.instant-on.hpe.com`, without two-factor authentication. Then add it to each of the customer's sites in the site's account management (**Standort > Verwaltungskonten** in the German portal) with the view-only role (**Zuschauer**).
+
+**2. Create the portal host.** Create a host in the customer's folder, for example `customer-instant-on-portal`:
 
 - **IP address family:** No IP
 - **Checkmk agent / API integrations:** Configured API integrations, no Checkmk agent
 
-**3. Regel anlegen.** Öffne **Setup > Agents > VM, cloud, container > HPE Networking Instant On** und klicke auf **Add rule**. Trage E-Mail-Adresse und Passwort ein und wähle unten bei **Explicit hosts** den Portal-Host. Der Rest ist vorausgefüllt.
+**3. Create the rule.** Open **Setup > Agents > VM, cloud, container > HPE Networking Instant On** and click **Add rule**. Enter the email address (**E-Mail-Adresse des Portal-Kontos**) and password (**Passwort**), then select the portal host under **Explicit hosts** at the bottom. Everything else is prefilled.
 
-**4. Geräte übernehmen.** Starte beim Portal-Host die Service-Erkennung und aktiviere die Änderungen. Die Access Points und Switches kommen so dazu:
+**4. Add the devices.** Run the service discovery on the portal host and activate the changes. The access points and switches are then added like this:
 
-- **Kommerzielle Editionen:** Lege unter **Setup > Hosts > Dynamic host management** eine Verbindung für Piggyback-Daten an. Beschränke sie auf den Portal-Host, wähle den Ordner des Kunden und setze für neue Hosts **No IP** und **No API integrations, no Checkmk agent**. Neue Geräte erscheinen danach von selbst. Stelle die Frist für das automatische Löschen auf mehrere Tage.
-- **Community:** Lege einen Ordner mit denselben beiden Einstellungen an und importiere die Gerätenamen dort über **Hosts > Import hosts via CSV file**.
+- **Commercial editions:** Create a connection for piggyback data under **Setup > Hosts > Dynamic host management**. Restrict it to the portal host, choose the customer's folder and set **No IP** and **No API integrations, no Checkmk agent** for new hosts. New devices then appear on their own. Set the period for automatic deletion to several days.
+- **Community:** Create a folder with the same two settings and import the device names there via **Hosts > Import hosts via CSV file**.
 
-## Standorte in getrennten Ordnern
+## Sites in separate folders
 
-Liegen die Standorte eines Kunden in Checkmk in eigenen Ordnern, bekommt jeder Standort seinen eigenen Portal-Host und seine eigene Regel. Das Portal-Konto bleibt dasselbe.
+If a customer's sites have their own folders in Checkmk, each site gets its own portal host and its own rule. The portal account stays the same.
 
-| Ordner | Portal-Host | Regel: Nur diese Standorte |
+| Folder | Portal host | Rule: only these sites (**Nur diese Standorte**) |
 |---|---|---|
-| Kunde Berlin | `kunde-berlin-instant-on-portal` | Berlin |
-| Kunde Hamburg | `kunde-hamburg-instant-on-portal` | Hamburg |
+| Customer Berlin | `customer-berlin-instant-on-portal` | Berlin |
+| Customer Hamburg | `customer-hamburg-instant-on-portal` | Hamburg |
 
-Schreibe den Standort genau so wie im Portal und wähle in jeder Regel unter **Explicit hosts** nur den passenden Portal-Host. In den kommerziellen Editionen legst du außerdem pro Portal-Host eine eigene Verbindung im **Dynamic host management** an, die auf den Ordner des Standorts zeigt.
+Write the site name exactly as in the portal, and select only the matching portal host under **Explicit hosts** in each rule. In the commercial editions, also create a separate connection per portal host in **Dynamic host management** that points to the site's folder.
 
-## Was überwacht wird
+## What is monitored
 
-| Service | Host | Standardverhalten |
+| Service | Host | Default behavior |
 |---|---|---|
-| Instant On Site … | Portal | CRIT bei Major-Alarmen, WARN bei Minor-Alarmen, bei Geräten, die offline sind, oder wenn die Health nicht „good“ ist. Die Details listen die offenen Meldungen des Portals, die erledigten der letzten 24 Stunden und alle Geräte auf |
-| Instant On Status | Gerät | CRIT, wenn das Gerät nicht online ist, aber nur WARN, wenn ein übergeordneter Switch die Ursache ist. WARN auch, wenn die Health nicht „good“ ist |
-| Instant On Uptime | Gerät | Immer OK, zeigt die Laufzeit |
-| Instant On Uplink | Gerät | Immer OK, zeigt das übergeordnete Gerät mit Port und Geschwindigkeit |
-| Instant On Hardware | Gerät | Immer OK, zeigt Modell, Seriennummer und IP-Adresse, in den Details die MAC-Adresse |
-| Instant On Firmware | Gerät | WARN, wenn ein Update bereitsteht |
-| Instant On Radio … | Access Point | WARN/CRIT ab 80/90 % Kanalauslastung |
-| Instant On PoE | Switch | WARN/CRIT ab 80/90 % des Budgets |
-| Port Overview | Switch | Immer OK. Die Details zeigen, was an den belegten Ports hängt, und nennen die freien |
-| Port … | Switch | CRIT bei Loop oder wenn die Verbindung zu einem Uplink oder Instant-On-Gerät abbricht, WARN bei geänderter Geschwindigkeit, Flapping oder einem Uplink unter 1 Gbit/s |
+| Instant On Site … | Portal | CRIT on major alerts. WARN on minor alerts, if devices are offline or if the health is not "good". The details list the portal's open alerts, those resolved in the last 24 hours and all devices |
+| Instant On Status | Device | CRIT if the device is not online, but only WARN if a switch above it is the cause. Also WARN if the health is not "good" |
+| Instant On Uptime | Device | Always OK, shows the uptime |
+| Instant On Uplink | Device | Always OK, shows the parent device with port and speed |
+| Instant On Hardware | Device | Always OK, shows model, serial number and IP address, with the MAC address in the details |
+| Instant On Firmware | Device | WARN if an update is available |
+| Instant On Radio … | Access point | WARN/CRIT at 80/90 % channel utilization |
+| Instant On PoE | Switch | WARN/CRIT at 80/90 % of the budget |
+| Port Overview | Switch | Always OK. The details show what is connected to the ports in use and list the free ones |
+| Port … | Switch | CRIT on a loop or if the link to an uplink or Instant On device goes down. WARN on a changed speed, flapping or an uplink below 1 Gbit/s |
 
-Einzeln überwacht werden Uplinks und Ports zu anderen Instant-On-Geräten. In der Regel mit dem Portal-Konto wählst du unter **Switchports einzeln überwachen**, ob das ganz aus ist, alle belegten oder sämtliche Ports umfasst. Die Übersicht pro Switch bleibt in jedem Fall. Führe nach einer Änderung die Service-Erkennung der Switches aus, beim Abschalten mit **Remove vanished services**. Für einzelne Switches legst du mit der Regel **Instant On port discovery** eine Ausnahme fest. An Ports mit PCs, Telefonen und Ähnlichem bleibt ein Link down auf OK, weil diese Geräte regelmäßig ausgeschaltet werden. Bedenke, dass ein 48-Port-Switch so über 50 Services erzeugt und kommerzielle Lizenzen nach Services zählen. Alle Zustände und Schwellwerte sind per Regel einstellbar.
+By default, uplinks and ports to other Instant On devices are monitored individually. In the rule with the portal account, the option **Switchports einzeln überwachen** (monitor switch ports individually) lets you turn this off or extend it to all ports in use or to every port. The overview per switch remains in any case.
 
-## Bei einer Störung
+After a change, run the service discovery on the switches. When turning it off, use **Remove vanished services**. To make an exception for individual switches, use the rule **Instant On port discovery**.
 
-In den Details des Service stehen **Bedeutung**, **Auswirkung** und die nächsten Schritte unter **Was tun**. Scheitert schon der Abruf des Portals, steht die Erklärung im Service **Check_MK** des Portal-Hosts. Eigene Hinweise, etwa Ansprechpartner oder Standort im Gebäude, ergänzt du in den Regeln **Instant On …** unter **Note for the operator**.
+On ports with computers, phones and the like, a link that is down stays OK, because these devices are switched off regularly. Keep in mind that a 48-port switch can create more than 50 services this way and that commercial licenses count services. All states and thresholds can be configured by rule.
 
-Fällt ein Switch aus, stehen die Geräte dahinter nur auf WARN und nennen ihn als Ursache. Der Switch selbst ist CRIT und zählt auf, was mit ihm offline ist. Beginne also immer beim CRIT.
+## If there is a problem
 
-Das Link-Symbol hinter einem Gerätenamen öffnet den Host dieses Geräts.
+The service details explain the meaning (**Bedeutung**), the impact (**Auswirkung**) and the next steps (**Was tun**). If the portal cannot be queried at all, the explanation is in the **Check_MK** service of the portal host. You can add your own notes, such as a contact or the location in the building, in the **Instant On …** rules under **Note for the operator**.
 
-## Für Administratoren
+If a switch fails, the devices behind it only go to WARN and name it as the cause. The switch itself is CRIT and lists what is offline along with it. So always start with the CRIT.
 
-**Installation** in den kommerziellen Editionen über **Setup > Maintenance > Extension packages**, sonst als Site-User:
+The link icon after a device name opens the host of that device.
+
+## For administrators
+
+**Installation:** In the commercial editions, use **Setup > Maintenance > Extension packages**. Otherwise, run this as the site user:
 
 ```bash
 mkp add instant_on-0.9.1.mkp
 mkp enable instant_on 0.9.1
 ```
 
-**Netzwerk:** Die Site, die den Portal-Host überwacht, braucht HTTPS-Zugriff auf `portal.instant-on.hpe.com` und `sso.arubainstanton.com`. Ein Proxy wird über `https_proxy` in der Umgebung der Site berücksichtigt.
+**Network:** The site that monitors the portal host needs HTTPS access to `portal.instant-on.hpe.com` and `sso.arubainstanton.com`. A proxy is used if `https_proxy` is set in the site's environment.
 
-**Checkmk-Adresse für Links:** Ab Checkmk 2.4 füllt sich das Feld beim Anlegen der Regel selbst aus, mit der Adresse, unter der du Checkmk gerade geöffnet hast. Unter 2.3 trägst du sie von Hand ein. Bestehende Regeln übernehmen die Adresse, sobald du sie einmal öffnest und speicherst. Kopierst du versehentlich die Adresse einer ganzen Checkmk-Seite hinein, kürzt das Plugin sie selbst.
+**Checkmk address for links** (**Checkmk-Adresse für Links zwischen Geräten**): From Checkmk 2.4, this field fills itself in when you create the rule, using the address at which you have Checkmk open. In 2.3, you enter it by hand. Existing rules pick up the address once you open and save them. If you paste the address of a whole Checkmk page by mistake, the plugin shortens it for you.
 
-**Wichtig zu wissen:**
+**Good to know:**
 
-- Das Plugin nutzt die inoffizielle Schnittstelle des Portals und liest nur. HPE kann sie jederzeit ändern oder sperren, und die Nutzung verstößt möglicherweise gegen die Nutzungsbedingungen.
-- **Hostnamen:** Die Vorgabe `Standort_Gerätename` schützt nur, solange die Standortnamen über alle Kunden hinweg verschieden sind. Heißen zwei Geräte gleich, landen ihre Daten beim selben Host.
-- Das Anmelde-Token liegt rund 30 Minuten nur für den Site-User lesbar unter `~/tmp/check_mk/instant_on/`. Nach abgelehnten Zugangsdaten wartet das Plugin 15 Minuten, damit das Konto nicht gesperrt wird. Ein geändertes Passwort hebt das sofort auf.
-- In derselben Ablage merkt sich das Plugin die Verkabelung, damit es auch bei einem Ausfall weiß, welches Gerät hinter welchem hängt.
-- Von Clients wird standardmäßig nur die Anzahl übertragen. Per Option kommen an den Switchports Namen und IP-Adressen kabelgebundener Clients hinzu. Fehlt beides, erscheint die MAC-Adresse. Die IP-Adresse kennt das Portal nicht von jedem Gerät.
-- Manche Geräte liefert das Portal nur mit Basisdaten. Für sie gibt es nur **Instant On Status**, **Instant On Hardware** und, soweit bekannt, **Instant On Uplink**.
-- Ist ein Gerät offline, zeigt das der Service **Instant On Status**. Der Host bleibt ohne IP auf UP. Mit der Regel **Host check command** und **Use the status of the service...** übernimmt er den Zustand des Service.
+- The plugin uses the portal's unofficial API and only reads data. HPE can change or block it at any time, and using it may violate the terms of use.
+- **Host names:** The default `Site_DeviceName` (**Standort_Gerätename**) only protects you as long as site names are unique across all customers. If two devices have the same name, their data ends up on the same host.
+- The sign-in token is stored for about 30 minutes under `~/tmp/check_mk/instant_on/`, readable only by the site user. If the credentials are rejected, the plugin waits 15 minutes so that the account is not locked. Changing the password lifts this immediately.
+- The plugin remembers the cabling in the same place, so that it still knows which device is behind which one during an outage.
+- By default, only the number of clients is transferred. Optionally, the switch ports also show the names and IP addresses of wired clients. If both are missing, the MAC address appears. The portal does not know the IP address of every device.
+- The portal provides only basic data for some devices. These only get **Instant On Status**, **Instant On Hardware** and, if known, **Instant On Uplink**.
+- If a device is offline, the service **Instant On Status** shows it. The host has no IP and stays UP. With the rule **Host check command** and **Use the status of the service...**, it takes on the state of the service.
 
-Das Plugin steht in keiner Verbindung zu HPE.
+This plugin is not affiliated with HPE.
 
-## Lizenz
+## License
 
-GNU General Public License v2.0, siehe [LICENSE](LICENSE). Die aus ha-instant-on abgeleiteten Teile stehen unter der [MIT-Lizenz](plugins/instant_on/LICENSE-ha-instant-on.txt).
+GNU General Public License v2.0, see [LICENSE](LICENSE). Some parts are covered by the [MIT License](plugins/instant_on/LICENSE-ha-instant-on.txt).
