@@ -1,6 +1,6 @@
 # HPE Instant On in Checkmk überwachen
 
-> **English summary:** Unofficial, read-only Checkmk plugin (2.3 or newer) for HPE Networking Instant On. It monitors sites, access points and switches through the cloud portal. The setup rule and this guide are currently in German. Not affiliated with HPE.
+> **English summary:** An read-only Checkmk plugin (2.3 or newer) for HPE Networking Instant On. It monitors sites, access points and switches through the cloud portal. The setup rule and this guide are currently in German. Not affiliated with HPE.
 
 Version 0.9.1, für Checkmk ab 2.3. Pro Kunde sind vier Schritte nötig.
 
@@ -79,7 +79,7 @@ mkp enable instant_on 0.9.1
 - Manche Geräte liefert das Portal nur mit Basisdaten. Für sie gibt es nur **Instant On Status**, **Instant On Hardware** und, soweit bekannt, **Instant On Uplink**.
 - Ist ein Gerät offline, zeigt das der Service **Instant On Status**. Der Host bleibt ohne IP auf UP. Mit der Regel **Host check command** und **Use the status of the service...** übernimmt er den Zustand des Service.
 
-Anmeldeablauf und Endpunkte stammen aus [ha-instant-on](https://github.com/grahamfairbank/ha-instant-on) von Graham Fairbank (MIT-Lizenz, liegt dem Paket bei). Das Plugin steht in keiner Verbindung zu HPE.
+Das Plugin steht in keiner Verbindung zu HPE.
 
 ## Lizenz
 
