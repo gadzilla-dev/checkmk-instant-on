@@ -1,0 +1,18 @@
+title: HPE Networking Instant On: Radio
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check monitors the channel utilization of a radio of an access point. By default, the
+ service is {WARN} at 80% and {CRIT} at 90%. It also shows the channel and the number of clients.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+item:
+ The radio band, for example "5 GHz"
+
+discovery:
+ One service is created per radio that the portal reports.
+ Service name: {"Instant On Radio [band]"}

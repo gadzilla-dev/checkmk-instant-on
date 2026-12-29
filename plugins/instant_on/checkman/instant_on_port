@@ -1,0 +1,24 @@
+title: HPE Networking Instant On: Port
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check monitors a port of a switch.
+
+ The service is {CRIT} if a loop is detected or if the link to an uplink or another Instant On
+ device is down. Other ports stay {OK} without a link by default. It is {WARN} if the link is
+ flapping, if the speed differs from the speed at the time of the discovery, or if an uplink or
+ a port with another Instant On device is slower than 1 GBit/s.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+item:
+ The number of the port as printed on the device
+
+discovery:
+ One service is created per uplink and per port with another Instant On device, if the link is up.
+ The rule "HPE Networking Instant On" extends this to all ports with an active link or to all
+ ports, or switches it off. The ruleset "Instant On port discovery" overrides that per host.
+ Service name: {"Port [number]"}

@@ -1,0 +1,15 @@
+title: HPE Networking Instant On: Hardware
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check shows model and serial number of a device, and its MAC and IP address in the details.
+ It is always {OK}, also for devices that are offline.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+discovery:
+ One service is created per device.
+ Service name: {"Instant On Hardware"}

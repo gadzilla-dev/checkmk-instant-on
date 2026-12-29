@@ -1,0 +1,15 @@
+title: HPE Networking Instant On: Firmware
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check shows the firmware version of a device. The service is {WARN} if the portal reports
+ that an update is available.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+discovery:
+ One service is created if the portal reports the firmware version.
+ Service name: {"Instant On Firmware"}

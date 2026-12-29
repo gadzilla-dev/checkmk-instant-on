@@ -1,0 +1,19 @@
+title: HPE Networking Instant On: Device Status
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check monitors whether an access point or switch is connected to the portal.
+
+ The service is {CRIT} if the device is not online and {WARN} if its health is not "good".
+
+ If a device is offline because the switch above it is offline too, the service is only {WARN}
+ and names that switch. The states are configurable.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+discovery:
+ One service is created per device.
+ Service name: {"Instant On Status"}

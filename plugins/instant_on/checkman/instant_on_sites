@@ -1,0 +1,22 @@
+title: HPE Networking Instant On: Site
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check monitors one site of the Instant On portal: its status and health, the active
+ alerts, the number of connected clients and the devices of the site.
+
+ The service is {CRIT} if the site is not up or has active major alerts. It is {WARN} if it has
+ active minor alerts, if devices are offline, if the health is not "good" or if a request to
+ the portal failed. The details list all devices of the site.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+item:
+ The name of the site
+
+discovery:
+ One service is created per site.
+ Service name: {"Instant On Site [site]"}

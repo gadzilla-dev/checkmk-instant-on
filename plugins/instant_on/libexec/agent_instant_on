@@ -1,0 +1,799 @@
+#!/usr/bin/env python3
+"""Checkmk special agent for the HPE Networking Instant On cloud portal (read-only).
+
+The portal API is undocumented and unofficial; HPE may change or block it at any time.
+Sign-in flow, endpoints and the handling of devices missing from the inventory are derived
+from https://github.com/grahamfairbank/ha-instant-on, Copyright (c) 2026 Graham Fairbank,
+MIT License (full text in LICENSE-ha-instant-on.txt next to the plug-in sources).
+"""
+
+import argparse
+import base64
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
+import sys
+import tempfile
+import time
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, quote, urlencode, urlparse
+
+import requests
+
+PORTAL_SETTINGS_URL = "https://portal.instant-on.hpe.com/settings.json"
+API_VERSION = "7"
+FORMAT_ERROR = "unerwartetes Format, HPE hat vermutlich die Schnittstelle geändert"
+AUTH_BACKOFF = 15 * 60  # seconds without a new sign-in after rejected credentials
+RECENT_ALERTS = 24 * 3600  # seconds, how long resolved alerts are still reported
+TOKEN_MARGIN = 120
+
+Json = dict[str, Any]
+
+
+class AgentError(Exception):
+    """Expected failure. The text is shown in Checkmk, so it must never contain secrets."""
+
+
+class AuthError(AgentError):
+    """The portal rejected the credentials."""
+
+
+# --------------------------------------------------------------------------- arguments
+
+
+def checkmk_url(value: str) -> str:
+    """Accept the address of any Checkmk page, as copied from the browser."""
+    parts = urlparse(value.strip())
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise argparse.ArgumentTypeError("must start with http:// or https://")
+    path = f"{parts.path.rstrip('/')}/"
+    if "/check_mk/" in path:
+        path = path.rpartition("/check_mk/")[0]
+    return f"{parts.scheme}://{parts.netloc}{path.rstrip('/')}"
+
+
+def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    parser.add_argument("--username", required=True, help="Portal account (e-mail address)")
+    parser.add_argument(
+        "--password-id",
+        help="Password store reference, set by Checkmk. Without it, the password is read from\n"
+        "the environment variable INSTANT_ON_PASSWORD or asked for interactively.",
+    )
+    parser.add_argument("--site", action="append", default=[], help="Only this site (repeatable)")
+    parser.add_argument(
+        "--host-names", choices=("site_device", "device", "serial"), default="site_device"
+    )
+    parser.add_argument(
+        "--ports",
+        choices=("none", "infrastructure", "all_up", "all"),
+        default="infrastructure",
+        help="Switch ports for which Checkmk creates a service of their own",
+    )
+    parser.add_argument("--no-clients", action="store_true", help="Do not query client counts")
+    parser.add_argument(
+        "--client-names",
+        action="store_true",
+        help="Output the names of wired clients per switch port, not only their number",
+    )
+    parser.add_argument(
+        "--client-ips",
+        action="store_true",
+        help="Output the IP addresses of wired clients per switch port, as far as known",
+    )
+    parser.add_argument(
+        "--checkmk-url",
+        type=checkmk_url,
+        help="Address of the Checkmk site, such as https://monitoring.example.com/mysite.\n"
+        "Adds links between the hosts of connected devices.",
+    )
+    parser.add_argument("--timeout", type=int, default=20, help="Timeout per request in seconds")
+    parser.add_argument("--no-cache", action="store_true", help="Always sign in, store nothing")
+    parser.add_argument(
+        "--show-alerts",
+        action="store_true",
+        help="Diagnosis: print the alerts as the portal delivers them (MAC and IP addresses\n"
+        "masked) instead of monitoring data",
+    )
+    return parser.parse_args(argv)
+
+
+def resolve_password(reference: str | None) -> str:
+    if reference is None:
+        return os.environ.get("INSTANT_ON_PASSWORD") or getpass.getpass("Password: ")
+    try:  # Checkmk 2.5 and newer
+        from cmk.password_store.v1_unstable import dereference_secret
+    except ImportError:  # Checkmk 2.3 and 2.4
+        from cmk.utils import password_store
+
+        pw_id, pw_file = reference.split(":", 1)
+        return password_store.lookup(Path(pw_file), pw_id)
+    return dereference_secret(reference).reveal()
+
+
+# ------------------------------------------------------------------------------- cache
+
+
+class TokenCache:
+    """Keeps the bearer token between runs, so that we don't sign in once per minute."""
+
+    def __init__(self, username: str, password: str, enabled: bool = True) -> None:
+        root = os.environ.get("OMD_ROOT")
+        base = Path(root, "tmp/check_mk") if root else Path.home() / ".cache"
+        user_hash = hashlib.sha256(username.encode()).hexdigest()[:16]
+        self._path = base / "instant_on" / f"{user_hash}.json"
+        self._uplinks_path = base / "instant_on" / f"{user_hash}.uplinks.json"
+        self._password = password
+        self._enabled = enabled
+
+    def _fingerprint(self, salt: str) -> str:
+        return hashlib.pbkdf2_hmac(
+            "sha256", self._password.encode(), bytes.fromhex(salt), 100_000
+        ).hex()
+
+    def load(self) -> Json:
+        """Return the cached data, or {} if there is none for the current password."""
+        if not self._enabled:
+            return {}
+        try:
+            data = json.loads(self._path.read_text())
+            if hmac.compare_digest(data["fingerprint"], self._fingerprint(data["salt"])):
+                return data
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return {}
+
+    def save(self, **values: Any) -> None:
+        if not self._enabled:
+            return
+        salt = secrets.token_hex(16)
+        self._write(self._path, {**values, "salt": salt, "fingerprint": self._fingerprint(salt)})
+
+    def load_uplinks(self) -> dict[str, str]:
+        """The last known uplink of each device, as {device id: id of the device above it}."""
+        if not self._enabled:
+            return {}
+        try:
+            data = json.loads(self._uplinks_path.read_text())
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def save_uplinks(self, uplinks: Mapping[str, str]) -> None:
+        if self._enabled:
+            self._write(self._uplinks_path, uplinks)
+
+    @staticmethod
+    def _write(path: Path, content: Mapping[str, Any]) -> None:
+        try:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(dir=path.parent)  # created with mode 0600
+            with os.fdopen(fd, "w") as tmp:
+                json.dump(content, tmp)
+            os.replace(tmp_name, path)
+        except OSError as exc:
+            print(f"Cannot write cache: {exc.strerror}", file=sys.stderr)
+
+
+# -------------------------------------------------------------------------- API client
+
+
+def _https(url: str) -> str:
+    if urlparse(url).scheme != "https":
+        raise AgentError("The portal settings contain a URL that is not HTTPS")
+    return url.rstrip("/")
+
+
+class InstantOnClient:
+    def __init__(self, username: str, password: str, cache: TokenCache, timeout: int) -> None:
+        self._username = username
+        self._password = password
+        self._cache = cache
+        self._timeout = timeout
+        self._session = requests.Session()
+        self._token = ""
+        self._api_url = ""
+
+    def _request(self, step: str, method: str, url: str, **kwargs: Any) -> requests.Response:
+        try:
+            return self._session.request(
+                method, url, timeout=self._timeout, allow_redirects=False, **kwargs
+            )
+        except requests.RequestException as exc:
+            # The exception text can contain URLs with session tokens: only name its type.
+            raise AgentError(
+                f"{step}: Das Portal ist nicht erreichbar ({type(exc).__name__}). Internetzugang, "
+                "Firewall und Proxy des Checkmk-Servers prüfen. Die Netzwerkgeräte beim Kunden "
+                "sind davon nicht betroffen."
+            ) from None
+
+    @staticmethod
+    def _json(step: str, response: requests.Response) -> Any:
+        if response.status_code != 200:
+            raise AgentError(f"{step}: Fehler vom Portal (HTTP {response.status_code})")
+        try:
+            return response.json()
+        except ValueError:
+            raise AgentError(f"{step}: Das Portal liefert keine lesbare Antwort") from None
+
+    def connect(self) -> None:
+        cached = self._cache.load()
+        now = time.time()
+        if (blocked_until := cached.get("blocked_until", 0)) > now:
+            raise AuthError(
+                "Das Portal hat die Zugangsdaten zuletzt abgelehnt. Damit das Konto nicht gesperrt "
+                f"wird, folgt der nächste Versuch in {int((blocked_until - now) // 60) + 1} min. "
+                "Ein geändertes Passwort in der Regel wirkt sofort."
+            )
+        if cached.get("token") and cached.get("expires", 0) > now:
+            self._token, self._api_url = cached["token"], cached["api_url"]
+            return
+        self._login()
+
+    def _login(self) -> None:
+        try:
+            lifetime = self._sign_in()
+        except AuthError:
+            self._cache.save(blocked_until=time.time() + AUTH_BACKOFF)
+            raise
+        self._cache.save(
+            token=self._token,
+            api_url=self._api_url,
+            expires=time.time() + max(lifetime - TOKEN_MARGIN, 0),
+        )
+
+    def _sign_in(self) -> int:
+        step = "Portal settings"
+        settings = self._json(step, self._request(step, "GET", PORTAL_SETTINGS_URL))
+        try:
+            self._api_url = _https(settings["restApiUrl"])
+            sso = _https(settings["ssoFqdn"])
+            client_id = settings["ssoClientIdAuthZ"]
+            redirect_uri = settings["ssoRedirectUrl"]
+        except (KeyError, TypeError, AttributeError):
+            raise AgentError(f"{step}: {FORMAT_ERROR}") from None
+
+        step = "Sign-in"
+        response = self._request(
+            step,
+            "POST",
+            f"{sso}/aio/api/v1/mfa/validate/full",
+            data={"username": self._username, "password": self._password},
+        )
+        if response.status_code in (400, 401, 403):
+            raise AuthError(
+                f"{step}: Zugangsdaten abgelehnt (HTTP {response.status_code}). E-Mail-Adresse und "
+                "Passwort in der Regel 'HPE Networking Instant On' prüfen, dann die Anmeldung im "
+                "Browser testen. Die Zwei-Faktor-Anmeldung muss für dieses Konto aus sein."
+            )
+        body = self._json(step, response)
+        session_token = body.get("access_token") if isinstance(body, dict) else None
+        if not session_token:
+            raise AuthError(
+                f"{step}: Anmeldung unvollständig. Wahrscheinlich ist für das Konto die "
+                "Zwei-Faktor-Anmeldung aktiv, sie muss aus sein."
+            )
+
+        step = "Authorization"
+        verifier = secrets.token_urlsafe(64)
+        digest = hashlib.sha256(verifier.encode()).digest()
+        state = secrets.token_urlsafe(16)
+        response = self._request(
+            step,
+            "GET",
+            f"{sso}/as/authorization.oauth2",
+            params={
+                "client_id": client_id,
+                "redirect_uri": redirect_uri,
+                "response_type": "code",
+                "scope": "profile openid",
+                "state": state,
+                "code_challenge": base64.urlsafe_b64encode(digest).rstrip(b"=").decode(),
+                "code_challenge_method": "S256",
+                "sessionToken": session_token,
+            },
+        )
+        query = parse_qs(urlparse(response.headers.get("Location", "")).query)
+        if query.get("state") != [state] or "code" not in query:
+            raise AgentError(
+                f"{step}: Das Portal hat die Anmeldung nicht bestätigt (HTTP {response.status_code})"
+            )
+
+        step = "Token request"
+        token = self._json(
+            step,
+            self._request(
+                step,
+                "POST",
+                f"{sso}/as/token.oauth2",
+                data={
+                    "client_id": client_id,
+                    "redirect_uri": redirect_uri,
+                    "code": query["code"][0],
+                    "code_verifier": verifier,
+                    "grant_type": "authorization_code",
+                },
+            ),
+        )
+        if not isinstance(token, dict) or not token.get("access_token"):
+            raise AgentError(f"{step}: Das Portal hat kein Token geliefert")
+        self._token = token["access_token"]
+        return int(token.get("expires_in") or 0)
+
+    def get(self, path: str) -> Json:
+        """Fetch a list resource and return it as {"elements": [...], ...}."""
+        step = f"GET {path}"
+        response = self._get_once(step, path)
+        if response.status_code == 401:  # token revoked or expired early
+            self._login()
+            response = self._get_once(step, path)
+        data = self._json(step, response)
+        if isinstance(data, list):
+            data = {"elements": data}
+        if not isinstance(data, dict) or not isinstance(data.get("elements"), list):
+            raise AgentError(f"{step}: {FORMAT_ERROR}")
+        return data
+
+    def _get_once(self, step: str, path: str) -> requests.Response:
+        return self._request(
+            step,
+            "GET",
+            f"{self._api_url}{path}",
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "x-ion-api-version": API_VERSION,
+                "Accept": "application/json",
+            },
+        )
+
+
+# ---------------------------------------------------------------------- transformation
+
+
+def add_missing_devices(inventory: Json) -> list[Json]:
+    """Add devices that only appear in the metadata of the inventory reply.
+
+    The portal sometimes leaves adopted devices out of the list itself.
+    """
+    devices = list(inventory["elements"])
+    known = {d.get("id") for d in devices}
+    for scope in (inventory.get("metaData") or {}).get("networkScopes") or []:
+        for dev in (scope.get("ipReservationInfo") or {}).get("siteDevices") or []:
+            if not dev.get("id") or dev["id"] in known:
+                continue
+            known.add(dev["id"])
+            is_ap = str(dev.get("model") or "").upper().startswith("AP")
+            devices.append(
+                {
+                    **{k: dev.get(k) for k in ("id", "name", "model", "macAddress")},
+                    "ipAddress": str(dev.get("ipAddress") or "").split("/")[0],
+                    "deviceType": "accessPoint" if is_ap else None,
+                    "status": "up" if dev.get("isOnline") else "down",
+                    "partial": True,
+                }
+            )
+    return devices
+
+
+def find_uplinks(devices: Iterable[Mapping[str, Any]]) -> dict[Any, Json]:
+    """Map device ids to the switch port that reports them as directly connected."""
+    return {
+        port["directlyConnectedDeviceId"]: {
+            "id": switch.get("id"),
+            "name": switch.get("name") or switch.get("defaultName"),
+            "port": port.get("faceplatePortNumber") or port.get("portNumber"),
+            "speed": port.get("speed"),
+        }
+        for switch in devices
+        for port in switch.get("ethernetPorts") or []
+        if port.get("directlyConnectedDeviceId") and not port.get("isUplink")
+    }
+
+
+def count_ap_clients(clients: Iterable[Mapping[str, Any]]) -> Counter:
+    return Counter(
+        c.get("deviceId")
+        for c in clients
+        if c.get("status") == "up" and c.get("clientType") == "wireless"
+    )
+
+
+PortClients = Mapping[tuple[Any, Any], Sequence[str]]
+
+
+def client_label(client: Mapping[str, Any], with_name: bool, with_ip: bool) -> str:
+    """What to show for a client, the MAC address if the portal doesn't know the rest."""
+    parts = []
+    if with_name and (name := client.get("name") or client.get("hostName")):
+        parts.append(str(name))
+    if with_ip and (address := client.get("ipAddress")):
+        parts.append(str(address).split("/")[0])
+    return " ".join(parts) or str(client.get("macAddress") or client.get("id") or "unknown")
+
+
+def group_port_clients(
+    clients: Iterable[Mapping[str, Any]], with_names: bool, with_ips: bool
+) -> dict[tuple[Any, Any], list[str]]:
+    """Labels of the connected wired clients by (device id, port number)."""
+    ports: dict[tuple[Any, Any], list[str]] = {}
+    for client in clients:
+        if client.get("status") != "up" or client.get("clientType") != "wired":
+            continue
+        for port in (client.get("connectedToPorts") or [])[:1]:
+            key = (port.get("deviceId") or client.get("deviceId"), str(port.get("portNumber")))
+            ports.setdefault(key, []).append(client_label(client, with_names, with_ips))
+    return ports
+
+
+def client_fields(names: Sequence[str] | None, show: bool) -> Json:
+    if names is None:  # not queried or not available
+        return {"client_count": None, "client_names": []}
+    return {"client_count": len(names), "client_names": sorted(names) if show else []}
+
+
+def device_section(
+    device: Mapping[str, Any],
+    site_name: str,
+    uplinks: Mapping[Any, Json],
+    ap_clients: Mapping[Any, int] | None,
+    port_clients: PortClients | None,
+    show_clients: bool,
+) -> Json:
+    uplink = device.get("uplinkSummary") or {}
+    port = uplinks.get(device.get("id")) or {}
+    is_ap = device.get("deviceType") == "accessPoint"
+    return {
+        "id": device.get("id"),
+        "site": site_name,
+        "name": device.get("name") or device.get("defaultName"),
+        "type": device.get("deviceType"),
+        "model": device.get("model"),
+        "sku": device.get("sku"),
+        "serial": device.get("serialNumber"),
+        "mac": device.get("macAddress") or device.get("id"),
+        "ip": device.get("ipAddress"),
+        "status": device.get("status"),
+        "health": device.get("health"),
+        "uptime": device.get("uptimeInSeconds"),
+        "last_contact": device.get("numberOfSecondsSinceLastCommunication"),
+        "firmware": device.get("currentFirmwareVersion") or device.get("deviceSoftwareVersion"),
+        "up_to_date": device.get("isUpToDate"),
+        "uplink": device.get("uplinkDeviceName") or uplink.get("name") or port.get("name"),
+        "uplink_id": device.get("uplinkDeviceDeviceId") or uplink.get("id") or port.get("id"),
+        "uplink_port": port.get("port"),
+        "uplink_speed": port.get("speed"),
+        "clients": ap_clients[device.get("id")] if is_ap and ap_clients is not None else None,
+        "partial": bool(device.get("partial")),
+        "poe_budget": device.get("poePseNominalPowerInWatts"),
+        "poe_used": device.get("poePseConsumedPowerInWatts"),
+        "radios": [
+            {
+                "band": r.get("band"),
+                "channel": r.get("channel"),
+                "width": r.get("channelWidth"),
+                "utilization": r.get("utilizationPercent"),
+                "clients": r.get("wirelessClientsCount"),
+            }
+            for r in device.get("radios") or []
+        ],
+        "ports": [
+            {
+                "number": p.get("faceplatePortNumber") or p.get("portNumber"),
+                "up": p.get("isLinkUp"),
+                "speed": p.get("speed"),
+                "duplex": p.get("duplex"),
+                "uplink": bool(p.get("isUplink")),
+                "neighbor": p.get("directlyConnectedDeviceName"),
+                "neighbor_id": p.get("directlyConnectedDeviceId"),
+                "downstream": p.get("downstreamThroughputInBitsPerSecond"),
+                "upstream": p.get("upstreamThroughputInBitsPerSecond"),
+                "poe_mw": p.get("powerProvidedInMilliwatts"),
+                "loop": bool(p.get("isLoopDetected")),
+                "flapping": bool(p.get("isLinkFlappingDetected")),
+                **client_fields(
+                    None
+                    if port_clients is None
+                    else port_clients.get((device.get("id"), str(p.get("portNumber"))), []),
+                    show_clients,
+                ),
+            }
+            for p in device.get("ethernetPorts") or []
+        ],
+    }
+
+
+def count_clients(clients: Iterable[Mapping[str, Any]]) -> Json:
+    counts = Counter(c.get("clientType") for c in clients if c.get("status") == "up")
+    return {"wireless": counts["wireless"], "wired": counts["wired"]}
+
+
+def alert_entries(alerts: Iterable[Mapping[str, Any]]) -> list[Json]:
+    """The active alerts and those that were resolved within the last day."""
+    entries = []
+    for alert in alerts:
+        resolved = alert.get("numberOfSecondsSinceCleared")
+        active = alert.get("clearedTime") is None
+        if not active and (resolved is None or resolved > RECENT_ALERTS):
+            continue
+        details = alert.get("alertTypeProperties") or {}
+        ids = details.get("deviceIds") or []
+        names = [str(n) for n in details.get("deviceNames") or [] if n]
+        names += [str(details[k]) for k in ("clientName", "wanName", "stackName") if details.get(k)]
+        entries.append(
+            {
+                "type": alert.get("type"),
+                "severity": alert.get("severity"),
+                "active": active,
+                "raised": alert.get("numberOfSecondsSinceRaised"),
+                "resolved": resolved,
+                "names": names,
+                "device_id": ids[0] if len(ids) == 1 else None,
+                "version": details.get("newSoftwareVersion"),
+                "reboot": bool(details.get("unexpectedReboot")),
+            }
+        )
+    return entries
+
+
+def site_section(site: Mapping[str, Any]) -> Json:
+    alerts = site.get("activeAlertsCounters") or {}
+    latest = site.get("latestActiveAlert")
+    return {
+        "id": site.get("id"),
+        "name": site.get("name") or site.get("id"),
+        "status": site.get("status"),
+        "health": site.get("health"),
+        "health_reason": site.get("healthReason"),
+        "score": (site.get("currentHealthScore") or {}).get("score"),
+        "alerts_major": alerts.get("activeMajorAlertsCount"),
+        "alerts_minor": alerts.get("activeMinorAlertsCount"),
+        "alerts_info": alerts.get("activeInfoAlertsCount"),
+        "alerts": [],
+        "latest_alert": latest.get("type") if isinstance(latest, dict) else latest,
+        "maintenance": bool(site.get("isMaintenanceMode")),
+        "updating": bool(site.get("updateInProgress")),
+        "devices_total": None,
+        "devices_online": None,
+        "devices": [],
+        "clients": None,
+        "errors": [],
+    }
+
+
+def host_name(value: str) -> str:
+    for char, replacement in {
+        "ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss",
+    }.items():  # fmt: skip
+        value = value.replace(char, replacement)
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("_.-")
+
+
+def assign_host_names(devices: Sequence[Mapping[str, Any]], scheme: str) -> list[str]:
+    names = []
+    for dev in devices:
+        unique = str(dev["serial"] or dev["mac"])
+        name = str(dev["name"] or unique)
+        raw = {
+            "site_device": f"{dev['site']}_{name}",
+            "device": name,
+            "serial": unique,
+        }[scheme]
+        names.append(host_name(raw) or host_name(unique))
+    # Two devices must never be merged into one host.
+    counts = Counter(n.lower() for n in names)
+    return [
+        f"{n}_{host_name(str(d['serial'] or d['mac']))}" if counts[n.lower()] > 1 else n
+        for n, d in zip(names, devices)
+    ]
+
+
+# -------------------------------------------------------------------------------- main
+
+
+def collect(client: InstantOnClient, args: argparse.Namespace) -> tuple[list[Json], list[Json]]:
+    raw_sites = client.get("/api/sites/")["elements"]
+    if args.site:
+        wanted = {s.casefold() for s in args.site}
+        found = {str(s.get("name")).casefold() for s in raw_sites}
+        if missing := [s for s in args.site if s.casefold() not in found]:
+            print(f"Standorte im Portal nicht gefunden: {', '.join(missing)}", file=sys.stderr)
+        raw_sites = [s for s in raw_sites if str(s.get("name")).casefold() in wanted]
+    if not raw_sites:
+        raise AgentError(
+            "Das Konto sieht keinen passenden Standort. Im Portal prüfen, ob es bei jedem Standort "
+            "als 'Zuschauer' eingetragen ist und ob die Namen in der Regel stimmen."
+        )
+
+    sites, devices = [], []
+    for raw_site in raw_sites:
+        site = site_section(raw_site)
+        sites.append(site)
+        raw_devices: list[Json] = []
+        try:
+            raw_devices = add_missing_devices(client.get(f"/api/sites/{site['id']}/inventory"))
+            site["devices_total"] = len(raw_devices)
+            site["devices_online"] = sum(d.get("status") == "up" for d in raw_devices)
+        except AuthError:
+            raise
+        except AgentError as exc:
+            site["errors"].append(str(exc))
+        try:
+            site["alerts"] = alert_entries(
+                client.get(f"/api/sites/{site['id']}/alerts")["elements"]
+            )
+        except AuthError:
+            raise
+        except AgentError as exc:
+            site["errors"].append(str(exc))
+        ap_clients = port_clients = None
+        if not args.no_clients:
+            try:
+                clients = client.get(f"/api/sites/{site['id']}/clientSummary")["elements"]
+                site["clients"] = count_clients(clients)
+                ap_clients = count_ap_clients(clients)
+                port_clients = group_port_clients(clients, args.client_names, args.client_ips)
+            except AuthError:
+                raise
+            except AgentError as exc:
+                site["errors"].append(str(exc))
+        uplinks = find_uplinks(raw_devices)
+        site_devices = [
+            device_section(
+                d,
+                site["name"],
+                uplinks,
+                ap_clients,
+                port_clients,
+                args.client_names or args.client_ips,
+            )
+            for d in raw_devices
+        ]
+        addresses = {d["id"]: d["ip"] for d in site_devices}
+        for device in site_devices:
+            for port in device["ports"]:
+                port["neighbor_ip"] = addresses.get(port["neighbor_id"])
+        site["devices"] = [
+            {k: d[k] for k in ("id", "name", "mac", "type", "status", "model", "ip", "clients")}
+            for d in site_devices
+        ]
+        devices += site_devices
+    return sites, devices
+
+
+def add_causes(
+    sites: Sequence[Json], devices: Sequence[Json], known: Mapping[str, str]
+) -> dict[str, str]:
+    """Find out which devices are only offline because a device above them is offline.
+
+    An offline device may no longer have an uplink in the portal, so the last known one is
+    used then. Returns the uplinks to remember for the next run.
+    """
+    by_id = {d["id"]: d for d in devices}
+    uplinks = {**known, **{d["id"]: d["uplink_id"] for d in devices if d["uplink_id"]}}
+
+    def find_cause(device: Json) -> Json | None:
+        cause, current, seen = None, device, {device["id"]}
+        while True:
+            above = by_id.get(uplinks.get(current["id"]))
+            if above is None or above["status"] == "up":
+                return cause
+            if above["id"] in seen:  # contradictory data, there is no topmost device
+                return None
+            seen.add(above["id"])
+            cause = current = above
+
+    for device in devices:
+        device["cause"] = device["cause_id"] = None
+        device["affected"] = []
+    for device in devices:
+        if device["status"] != "up" and (cause := find_cause(device)):
+            device["cause"] = cause["name"] or cause["mac"]
+            device["cause_id"] = cause["id"]
+            cause["affected"].append(device["name"] or device["mac"])
+    for site in sites:
+        for entry in site["devices"]:
+            entry["cause_id"] = by_id[entry["id"]]["cause_id"]
+    return uplinks
+
+
+def add_links(
+    sites: Sequence[Json], devices: Sequence[Json], names: Sequence[str], base_url: str
+) -> None:
+    """Add the address of the Checkmk host to every mention of another device."""
+    urls = {}
+    for name, device in zip(names, devices):
+        view = f"view.py?{urlencode({'view_name': 'host', 'host': name})}"
+        # Via index.py, so that the page opens with the navigation bar.
+        urls[device["id"]] = f"{base_url}/check_mk/index.py?start_url={quote(view, safe='')}"
+    for site in sites:
+        for entry in site["devices"]:
+            entry["url"] = urls.get(entry["id"])
+        for alert in site["alerts"]:
+            alert["url"] = urls.get(alert["device_id"])
+    for device in devices:
+        device["uplink_url"] = urls.get(device["uplink_id"])
+        device["cause_url"] = urls.get(device["cause_id"])
+        for port in device["ports"]:
+            port["neighbor_url"] = urls.get(port["neighbor_id"])
+
+
+def show_alerts(client: InstantOnClient, wanted: Sequence[str]) -> None:
+    names = {name.casefold() for name in wanted}
+    result = []
+    for site in client.get("/api/sites/")["elements"]:
+        if names and str(site.get("name")).casefold() not in names:
+            continue
+        try:
+            alerts: Any = client.get(f"/api/sites/{site.get('id')}/alerts")["elements"][:15]
+        except AuthError:
+            raise
+        except AgentError as exc:
+            alerts = str(exc)
+        result.append(
+            {
+                "site": site.get("name"),
+                "counters": site.get("activeAlertsCounters"),
+                "latest": site.get("latestActiveAlert"),
+                "alerts": alerts,
+            }
+        )
+    text = json.dumps(result, indent=1, ensure_ascii=False)
+    text = re.sub(r"\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b", "<MAC>", text)
+    print(re.sub(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", "<IP>", text))
+
+
+def write_output(
+    sites: Sequence[Json], devices: Sequence[Json], scheme: str, base_url: str | None
+) -> None:
+    names = assign_host_names(devices, scheme)
+    if base_url:
+        add_links(sites, devices, names, base_url)
+    print("<<<instant_on_sites:sep(0)>>>")
+    for site in sites:
+        print(json.dumps(site))
+    for name, device in zip(names, devices):
+        print(f"<<<<{name}>>>>")
+        print("<<<instant_on_device:sep(0)>>>")
+        print(json.dumps(device))
+        print("<<<<>>>>")
+
+
+def main(argv: Sequence[str]) -> int:
+    args = parse_arguments(argv)
+    try:
+        try:
+            password = resolve_password(args.password_id)
+        except Exception as exc:
+            raise AgentError(
+                f"Das Passwort ist nicht lesbar ({type(exc).__name__}). In der Regel neu eintragen."
+            ) from None
+        cache = TokenCache(args.username, password, enabled=not args.no_cache)
+        client = InstantOnClient(args.username, password, cache, args.timeout)
+        client.connect()
+        if args.show_alerts:
+            show_alerts(client, args.site)
+            return 0
+        sites, devices = collect(client, args)
+    except AgentError as exc:
+        print(f"Instant On: {exc}", file=sys.stderr)
+        return 1
+    for device in devices:
+        device["port_services"] = args.ports
+    known = cache.load_uplinks()
+    if (uplinks := add_causes(sites, devices, known)) != known:
+        cache.save_uplinks(uplinks)
+    write_output(sites, devices, args.host_names, args.checkmk_url)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

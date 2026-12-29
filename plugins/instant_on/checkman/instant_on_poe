@@ -1,0 +1,15 @@
+title: HPE Networking Instant On: PoE Budget
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check monitors how much of its PoE budget a switch uses. By default, the service is {WARN}
+ at 80% and {CRIT} at 90%.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+discovery:
+ One service is created per switch with a PoE budget.
+ Service name: {"Instant On PoE"}

@@ -1,0 +1,15 @@
+title: HPE Networking Instant On: Port Overview
+agents: instant_on
+catalog: hw/network/hp
+license: GPLv2, contains parts under the MIT license
+distribution: Gadzilla
+description:
+ This check shows how many ports of a switch are in use. The details list what is connected to
+ each of them, with speed and PoE power. It is always {OK}.
+
+ Requires the integration "HPE Networking Instant On" to be configured. It uses the undocumented
+ API of the web portal, which HPE may change at any time.
+
+discovery:
+ One service is created per switch.
+ Service name: {"Port Overview"}
