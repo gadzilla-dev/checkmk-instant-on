@@ -29,7 +29,7 @@ import requests
 
 PORTAL_SETTINGS_URL = "https://portal.instant-on.hpe.com/settings.json"
 API_VERSION = "7"
-FORMAT_ERROR = "unerwartetes Format, HPE hat vermutlich die Schnittstelle geändert"
+FORMAT_ERROR = "unexpected format, HPE has probably changed the API"
 AUTH_BACKOFF = 15 * 60  # seconds without a new sign-in after rejected credentials
 RECENT_ALERTS = 24 * 3600  # seconds, how long resolved alerts are still reported
 TOKEN_MARGIN = 120
@@ -211,28 +211,28 @@ class InstantOnClient:
         except requests.RequestException as exc:
             # The exception text can contain URLs with session tokens: only name its type.
             raise AgentError(
-                f"{step}: Das Portal ist nicht erreichbar ({type(exc).__name__}). Internetzugang, "
-                "Firewall und Proxy des Checkmk-Servers prüfen. Die Netzwerkgeräte beim Kunden "
-                "sind davon nicht betroffen."
+                f"{step}: The portal cannot be reached ({type(exc).__name__}). Check the internet "
+                "access, firewall and proxy of the Checkmk server. The network devices at the "
+                "customer are not affected."
             ) from None
 
     @staticmethod
     def _json(step: str, response: requests.Response) -> Any:
         if response.status_code != 200:
-            raise AgentError(f"{step}: Fehler vom Portal (HTTP {response.status_code})")
+            raise AgentError(f"{step}: Error from the portal (HTTP {response.status_code})")
         try:
             return response.json()
         except ValueError:
-            raise AgentError(f"{step}: Das Portal liefert keine lesbare Antwort") from None
+            raise AgentError(f"{step}: The portal did not return a readable answer") from None
 
     def connect(self) -> None:
         cached = self._cache.load()
         now = time.time()
         if (blocked_until := cached.get("blocked_until", 0)) > now:
             raise AuthError(
-                "Das Portal hat die Zugangsdaten zuletzt abgelehnt. Damit das Konto nicht gesperrt "
-                f"wird, folgt der nächste Versuch in {int((blocked_until - now) // 60) + 1} min. "
-                "Ein geändertes Passwort in der Regel wirkt sofort."
+                "The portal recently rejected the credentials. To keep the account from being locked, "
+                f"the next attempt follows in {int((blocked_until - now) // 60) + 1} min. "
+                "A changed password in the rule takes effect immediately."
             )
         if cached.get("token") and cached.get("expires", 0) > now:
             self._token, self._api_url = cached["token"], cached["api_url"]
@@ -271,16 +271,16 @@ class InstantOnClient:
         )
         if response.status_code in (400, 401, 403):
             raise AuthError(
-                f"{step}: Zugangsdaten abgelehnt (HTTP {response.status_code}). E-Mail-Adresse und "
-                "Passwort in der Regel 'HPE Networking Instant On' prüfen, dann die Anmeldung im "
-                "Browser testen. Die Zwei-Faktor-Anmeldung muss für dieses Konto aus sein."
+                f"{step}: Credentials rejected (HTTP {response.status_code}). Check the email address "
+                "and password in the rule 'HPE Networking Instant On', then test the sign-in in "
+                "the browser. Two-factor authentication must be off for this account."
             )
         body = self._json(step, response)
         session_token = body.get("access_token") if isinstance(body, dict) else None
         if not session_token:
             raise AuthError(
-                f"{step}: Anmeldung unvollständig. Wahrscheinlich ist für das Konto die "
-                "Zwei-Faktor-Anmeldung aktiv, sie muss aus sein."
+                f"{step}: Sign-in incomplete. Two-factor authentication is probably "
+                "active for the account, it must be off."
             )
 
         step = "Authorization"
@@ -305,7 +305,7 @@ class InstantOnClient:
         query = parse_qs(urlparse(response.headers.get("Location", "")).query)
         if query.get("state") != [state] or "code" not in query:
             raise AgentError(
-                f"{step}: Das Portal hat die Anmeldung nicht bestätigt (HTTP {response.status_code})"
+                f"{step}: The portal did not confirm the sign-in (HTTP {response.status_code})"
             )
 
         step = "Token request"
@@ -325,7 +325,7 @@ class InstantOnClient:
             ),
         )
         if not isinstance(token, dict) or not token.get("access_token"):
-            raise AgentError(f"{step}: Das Portal hat kein Token geliefert")
+            raise AgentError(f"{step}: The portal did not return a token")
         self._token = token["access_token"]
         return int(token.get("expires_in") or 0)
 
@@ -605,12 +605,12 @@ def collect(client: InstantOnClient, args: argparse.Namespace) -> tuple[list[Jso
         wanted = {s.casefold() for s in args.site}
         found = {str(s.get("name")).casefold() for s in raw_sites}
         if missing := [s for s in args.site if s.casefold() not in found]:
-            print(f"Standorte im Portal nicht gefunden: {', '.join(missing)}", file=sys.stderr)
+            print(f"Sites not found in the portal: {', '.join(missing)}", file=sys.stderr)
         raw_sites = [s for s in raw_sites if str(s.get("name")).casefold() in wanted]
     if not raw_sites:
         raise AgentError(
-            "Das Konto sieht keinen passenden Standort. Im Portal prüfen, ob es bei jedem Standort "
-            "als 'Zuschauer' eingetragen ist und ob die Namen in der Regel stimmen."
+            "The account sees no matching site. Check in the portal whether it is added to every site "
+            "with the view-only role and whether the names in the rule are correct."
         )
 
     sites, devices = [], []
@@ -774,7 +774,7 @@ def main(argv: Sequence[str]) -> int:
             password = resolve_password(args.password_id)
         except Exception as exc:
             raise AgentError(
-                f"Das Passwort ist nicht lesbar ({type(exc).__name__}). In der Regel neu eintragen."
+                f"The password cannot be read ({type(exc).__name__}). Enter it again in the rule."
             ) from None
         cache = TokenCache(args.username, password, enabled=not args.no_cache)
         client = InstantOnClient(args.username, password, cache, args.timeout)

@@ -33,149 +33,150 @@ Section = Mapping[str, Any]
 # For each problem: what it means, what the consequences are, and the steps to take.
 HINTS: Mapping[str, tuple[str, str, Sequence[str]]] = {
     "site_down": (
-        "Das Portal erreicht den ganzen Standort nicht.",
-        "Meist ist die Internetverbindung ausgefallen. Das lokale Netz kann trotzdem laufen.",
+        "The portal cannot reach the entire site.",
+        "Usually the internet connection is down. The local network may still be working.",
         (
-            "Am Standort anrufen: Funktionieren Internet und Telefon?",
-            "Firewall und Router des Standorts prüfen, dann die Leitung beim Provider.",
-            "Läuft das Internet, im Portal den Status des Standorts ansehen.",
+            "Call the site: are the internet and phones working?",
+            "Check the site's firewall and router, then the line with the provider.",
+            "If the internet is working, look at the status of the site in the portal.",
         ),
     ),
     "health": (
-        "Das Portal bewertet den Zustand schlechter als 'good'.",
-        "Das Netz läuft in der Regel noch, aber es gibt mindestens eine Auffälligkeit.",
+        "The portal rates the condition as worse than 'good'.",
+        "The network is usually still running, but there is at least one irregularity.",
         (
-            "Im Portal den Standort oder das Gerät öffnen, dort steht der Grund.",
-            "Die Meldungen unter dem Glockensymbol ansehen.",
-            "Prüfen, ob andere Services dieses Geräts oder Standorts ebenfalls warnen.",
+            "Open the site or the device in the portal, the reason is shown there.",
+            "Look at the alerts under the bell icon.",
+            "Check whether other services of this device or site show a warning as well.",
         ),
     ),
     "alerts": (
-        "Im Portal stehen offene Meldungen für diesen Standort.",
-        "Die Auswirkung hängt von der Meldung ab. 'Major' sind die schwerwiegenden.",
+        "There are open alerts for this site in the portal.",
+        "The impact depends on the alert. 'Major' alerts are the serious ones.",
         (
-            "Unten nachsehen, welche Meldungen offen sind und welche Geräte sie betreffen.",
-            "Die Ursache jeder Meldung beheben, erledigte verschwinden danach von selbst.",
-            "Gibt es ein Gerät nicht mehr, es im Portal aus dem Standort entfernen.",
+            "See below which alerts are open and which devices they affect.",
+            "Fix the cause of each alert. Resolved alerts then disappear on their own.",
+            "If a device no longer exists, remove it from the site in the portal.",
         ),
     ),
     "devices_offline": (
-        "Mindestens ein Access Point oder Switch hat keine Verbindung zum Portal.",
-        "Angeschlossene Geräte und WLAN-Nutzer dort können ohne Netz sein.",
+        "At least one access point or switch has no connection to the portal.",
+        "Connected devices and Wi-Fi users there may have no network.",
         (
-            "In der Geräteliste unten nachsehen, welche Geräte 'down' sind.",
-            "Fehlen mehrere: zuerst den gemeinsamen Switch und dessen Uplink prüfen.",
-            "Fehlt nur eines: den Service 'Instant On Status' dieses Geräts öffnen.",
+            "Check the device list below to see which devices are 'down'.",
+            "If several are missing: first check the switch they share and its uplink.",
+            "If only one is missing: open the service 'Instant On Status' of that device.",
         ),
     ),
     "incomplete": (
-        "Das Portal hat eine Abfrage nicht beantwortet.",
-        "Die Netzwerkgeräte sind davon nicht betroffen, nur die Überwachung ist lückenhaft.",
+        "The portal did not answer a request.",
+        "The network devices are not affected, only the monitoring has gaps.",
         (
-            "Einige Minuten abwarten, meist behebt sich das beim nächsten Abruf.",
-            "Bleibt der Fehler: portal.instant-on.hpe.com im Browser testen.",
-            "Funktioniert das Portal dort, hat HPE vermutlich die Schnittstelle geändert. "
-            "Dann den Verantwortlichen für das Plugin informieren.",
+            "Wait a few minutes, this usually resolves itself with the next request.",
+            "If the error remains: test portal.instant-on.hpe.com in the browser.",
+            "If the portal works there, HPE has probably changed the API. Then inform the "
+            "person responsible for the plugin.",
         ),
     ),
     "offline": (
-        "Das Gerät meldet sich nicht mehr beim Portal.",
-        "Access Point: Das WLAN fällt in diesem Bereich aus oder wird schwächer. "
-        "Switch: Alles, was daran hängt, ist wahrscheinlich ohne Netz.",
+        "The device is no longer reporting to the portal.",
+        "Access point: Wi-Fi fails or gets weaker in this area. Switch: everything connected to "
+        "it probably has no network.",
         (
-            "Prüfen, ob weitere Geräte am Standort fehlen. Wenn ja, zuerst den gemeinsamen "
-            "Switch oder die Internetverbindung prüfen.",
-            "Am übergeordneten Switch nachsehen, ob der Port Link und PoE hat.",
-            "Vor Ort nachsehen lassen, ob die LED am Gerät leuchtet.",
-            "Das Gerät neu starten: PoE am Port aus- und einschalten oder den Strom ziehen.",
-            "Hilft das nicht: erst das Kabel tauschen, dann das Gerät. Modell und "
-            "Seriennummer stehen im Service 'Instant On Hardware'.",
+            "Check whether other devices at the site are missing. If so, first check the switch "
+            "they share or the internet connection.",
+            "Check on the switch above it whether the port has link and PoE.",
+            "Have someone on site check whether the LED on the device is lit.",
+            "Restart the device: turn PoE on the port off and on, or unplug the power.",
+            "If that does not help: replace the cable first, then the device. The model and "
+            "serial number are in the service 'Instant On Hardware'.",
         ),
     ),
     "dependent": (
-        "Das Gerät ist offline, weil ein übergeordnetes Gerät ausgefallen ist.",
-        "Hier ist wahrscheinlich nichts defekt. Es kommt meist von selbst zurück.",
+        "The device is offline because a device above it has failed.",
+        "There is probably nothing wrong here. It usually comes back on its own.",
         (
-            "Zuerst das oben genannte Gerät prüfen, dort liegt vermutlich die Ursache.",
-            "Bleibt dieses Gerät danach offline, hat es ein eigenes Problem: "
-            "Strom und Kabel prüfen.",
+            "First check the device named above, the cause is probably there.",
+            "If this device stays offline afterwards, it has a problem of its own: check power "
+            "and cable.",
         ),
     ),
     "firmware": (
-        "Für dieses Gerät gibt es eine neuere Firmware.",
-        "Kein Ausfall. Es können aber Fehlerbehebungen und Sicherheitsupdates fehlen.",
+        "There is newer firmware for this device.",
+        "This is not an outage, but bug fixes and security updates may be missing.",
         (
-            "Im Portal nachsehen, ob das Update schon automatisch eingeplant ist.",
-            "Sonst ein Wartungsfenster vereinbaren. Das Gerät startet beim Update neu.",
+            "Check in the portal whether the update is already scheduled automatically.",
+            "Otherwise arrange a maintenance window. The device restarts during the update.",
         ),
     ),
     "utilization": (
-        "Der Funkkanal ist stark ausgelastet.",
-        "WLAN-Nutzer merken langsame Verbindungen, Aussetzer oder schlechte Telefonie.",
+        "The radio channel is heavily used.",
+        "Wi-Fi users notice slow connections, dropouts or poor call quality.",
         (
-            "Prüfen, ob die Last dauerhaft ist: Verlauf im Graphen ansehen.",
-            "Im Portal unter Funkmanagement Kanal und Kanalbreite prüfen.",
-            "Geräte möglichst auf 5 GHz betreiben, 2,4 GHz ist oft überfüllt.",
-            "Bleibt es so, einen weiteren Access Point einplanen.",
+            "Check whether the load is permanent: look at the history in the graph.",
+            "Check the channel and channel width in the radio settings of the portal.",
+            "Use 5 GHz for devices where possible, 2.4 GHz is often overcrowded.",
+            "If it stays like this, plan an additional access point.",
         ),
     ),
     "poe": (
-        "Der Switch gibt fast so viel Strom über die Netzwerkkabel ab, wie er kann.",
-        "Ist das Budget erschöpft, bekommen weitere Telefone, Kameras oder Access Points "
-        "keinen Strom, oder vorhandene fallen aus.",
+        "The switch supplies almost as much power over the network cables as it can.",
+        "Once the budget is used up, further phones, cameras or access points get no power, or "
+        "existing ones fail.",
         (
-            "Im Service 'Port Overview' die größten Verbraucher suchen.",
-            "Verbraucher auf einen anderen Switch umstecken oder ein eigenes Netzteil nutzen.",
-            "Vor dem Anschluss neuer PoE-Geräte das Budget prüfen.",
+            "Find the largest consumers in the service 'Port Overview'.",
+            "Move consumers to another switch or use a separate power supply.",
+            "Check the budget before connecting new PoE devices.",
         ),
     ),
     "loop": (
-        "An diesem Port wurde eine Netzwerkschleife erkannt.",
-        "Eine Schleife kann das gesamte Netz am Standort lahmlegen. Sofort handeln.",
+        "A network loop was detected on this port.",
+        "A loop can bring down the entire network at the site. Act immediately.",
         (
-            "Klären, ob dort gerade etwas umgesteckt wurde, und das rückgängig machen.",
-            "Das Kabel an diesem Port abziehen.",
-            "Nach doppelt gesteckten Patchkabeln und kleinen Tisch-Switches suchen.",
+            "Find out whether something was just replugged there, and undo it.",
+            "Unplug the cable from this port.",
+            "Look for patch cables plugged in twice and for small desktop switches.",
         ),
     ),
     "flapping": (
-        "Die Verbindung an diesem Port bricht immer wieder kurz ab.",
-        "Das angeschlossene Gerät hat Aussetzer, auch wenn es meist erreichbar wirkt.",
+        "The connection on this port keeps dropping briefly.",
+        "The connected device has dropouts, even if it seems reachable most of the time.",
         (
-            "Das Patchkabel an beiden Enden tauschen.",
-            "Prüfen, ob das angeschlossene Gerät ständig neu startet.",
-            "Einen anderen Switchport testen, danach die Dose durchmessen lassen.",
+            "Replace the patch cables at both ends.",
+            "Check whether the connected device keeps restarting.",
+            "Test another switch port, then have the wall socket tested.",
         ),
     ),
     "link_down": (
-        "An diesem Port besteht keine Verbindung mehr, bei der Einrichtung gab es eine.",
-        "Das dort angeschlossene Gerät ist nicht über dieses Kabel erreichbar.",
+        "This port no longer has a connection, although it had one when it was set up.",
+        "The device connected there cannot be reached over this cable.",
         (
-            "Prüfen, ob das angeschlossene Gerät Strom hat und eingeschaltet ist.",
-            "Kabel an beiden Enden prüfen und testweise tauschen.",
-            "Einen anderen Switchport testen.",
-            "Wurde das Gerät bewusst entfernt, die Service-Erkennung für diesen Host "
-            "neu ausführen.",
+            "Check whether the connected device has power and is switched on.",
+            "Check the cable at both ends and replace it as a test.",
+            "Test another switch port.",
+            "If the device was removed on purpose, run the service discovery for this host "
+            "again.",
         ),
     ),
     "speed_changed": (
-        "Der Port läuft mit einer anderen Geschwindigkeit als bei der Einrichtung.",
-        "Ist er langsamer geworden, bremst das alle Geräte dahinter.",
+        "The port runs at a different speed than when it was set up.",
+        "If it has become slower, this slows down all devices behind it.",
         (
-            "Patchkabel tauschen. Fällt eine Ader aus, sinkt 1 Gbit/s oft auf 100 Mbit/s.",
-            "Dose durchmessen lassen und einen anderen Switchport testen.",
-            "War die Änderung gewollt, die Service-Erkennung für diesen Host neu ausführen.",
+            "Replace the patch cable. If one wire fails, 1 Gbit/s often drops to 100 Mbit/s.",
+            "Have the wall socket tested and test another switch port.",
+            "If the change was intended, run the service discovery for this host again.",
         ),
     ),
     "slow_uplink": (
-        "Ein Access Point, Switch oder Uplink ist mit weniger als 1 Gbit/s angebunden.",
-        "Kein Ausfall, aber alle Geräte dahinter teilen sich die langsame Verbindung.",
+        "An access point, switch or uplink is connected at less than 1 Gbit/s.",
+        "This is not an outage, but all devices behind it share the slow connection.",
         (
-            "Patchkabel an beiden Enden tauschen, es braucht mindestens Cat 5e mit acht Adern.",
-            "Dose durchmessen lassen, oft ist eine Ader defekt oder nicht aufgelegt.",
-            "Einen anderen Switchport testen.",
-            "Ist die Gegenstelle bewusst langsam, den Zustand in der Regel "
-            "'Instant On port' anpassen.",
+            "Replace the patch cables at both ends. They must be at least Cat 5e with eight "
+            "wires.",
+            "Have the wall socket tested, often a wire is broken or not connected.",
+            "Test another switch port.",
+            "If the other end is slow on purpose, adjust the state in the rule 'Instant On "
+            "port'.",
         ),
     ),
 }
@@ -229,11 +230,11 @@ def _with_guidance(params: Mapping[str, Any], results: _Raw) -> CheckResult:
     lines: list[str] = []
     for key in keys:
         meaning, impact, steps = HINTS[key]
-        lines += [f"Bedeutung: {meaning}", f"Auswirkung: {impact}", "Was tun:"]
+        lines += [f"Meaning: {meaning}", f"Impact: {impact}", "What to do:"]
         lines += [f"{number}. {step}" for number, step in enumerate(steps, 1)]
     if problem:
         note = str(params.get("operator_note") or "").splitlines()
-        lines += [f"Hinweis: {line.strip()}" for line in note if line.strip()]
+        lines += [f"Note: {line.strip()}" for line in note if line.strip()]
     for line in lines:
         yield Result(state=State.OK, notice=line)
 

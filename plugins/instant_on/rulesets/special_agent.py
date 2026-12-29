@@ -84,43 +84,43 @@ def _form() -> Dictionary:
         return migrated
 
     return Dictionary(
-        title=Title("HPE Networking Instant On (Cloud-Portal)"),
+        title=Title("HPE Networking Instant On (cloud portal)"),
         help_text=Help(
-            "Einzutragen sind nur E-Mail-Adresse und Passwort des Portal-Kontos. Alle anderen "
-            "Felder sind sinnvoll vorbelegt. Unten bei den Bedingungen unter 'Explicit hosts' "
-            "den Portal-Host des Kunden auswählen. Das Konto braucht im Portal die Rolle "
-            "'Zuschauer' für jeden Standort und darf keine Zwei-Faktor-Anmeldung haben. "
-            "Das Plugin nutzt die inoffizielle Schnittstelle des Portals, HPE kann sie "
-            "jederzeit ändern."
+            "Only the email address and password of the portal account have to be entered. All "
+            "other fields are prefilled with sensible values. In the conditions at the bottom, "
+            "select the customer's portal host under 'Explicit hosts'. In the portal, the "
+            "account needs the view-only role for every site and must not use two-factor "
+            "authentication. The plugin uses the unofficial API of the portal, which HPE can "
+            "change at any time."
         ),
         migrate=migrate,
         elements={
             "username": DictElement(
                 required=True,
                 parameter_form=String(
-                    title=Title("E-Mail-Adresse des Portal-Kontos"), custom_validate=not_empty
+                    title=Title("Email address of the portal account"), custom_validate=not_empty
                 ),
             ),
             "password": DictElement(
                 required=True,
                 parameter_form=Password(
-                    title=Title("Passwort"), custom_validate=not_empty, migrate=migrate_to_password
+                    title=Title("Password"), custom_validate=not_empty, migrate=migrate_to_password
                 ),
             ),
             "host_names": DictElement(
                 required=True,
                 parameter_form=SingleChoice(
-                    title=Title("Hostnamen der Geräte"),
+                    title=Title("Host names of the devices"),
                     help_text=Help(
-                        "Bestimmt, wie Access Points und Switches in Checkmk heißen. "
-                        "'Gerätename' nur wählen, wenn die Namen über alle Kunden hinweg "
-                        "eindeutig sind, sonst landen Daten beim falschen Host. "
-                        "Sonderzeichen werden durch einen Unterstrich ersetzt."
+                        "Determines the names of access points and switches in Checkmk. "
+                        "Choose 'Device name' only if the names are unique across all "
+                        "customers, otherwise data ends up on the wrong host. "
+                        "Special characters are replaced by an underscore."
                     ),
                     elements=[
-                        SingleChoiceElement("site_device", Title("Standort_Gerätename")),
-                        SingleChoiceElement("device", Title("Gerätename")),
-                        SingleChoiceElement("serial", Title("Seriennummer")),
+                        SingleChoiceElement("site_device", Title("Site_Device name")),
+                        SingleChoiceElement("device", Title("Device name")),
+                        SingleChoiceElement("serial", Title("Serial number")),
                     ],
                     prefill=DefaultValue(DEFAULT_HOST_NAMES),
                 ),
@@ -128,23 +128,23 @@ def _form() -> Dictionary:
             "ports": DictElement(
                 required=True,
                 parameter_form=SingleChoice(
-                    title=Title("Switchports einzeln überwachen"),
+                    title=Title("Monitor switch ports individually"),
                     help_text=Help(
-                        "Legt fest, welche Ports einen eigenen Service bekommen. Was an den Ports "
-                        "hängt, zeigt der Service 'Port Overview' in jedem Fall. Ein Switch mit "
-                        "48 Ports erzeugt bei 'Alle Ports' über 50 Services, das kann bei den "
-                        "kommerziellen Editionen die Lizenz belasten. Nach einer Änderung die "
-                        "Service-Erkennung der Switches ausführen. Ausnahmen für einzelne "
-                        "Switches: Regel 'Instant On port discovery'."
+                        "Determines which ports get a service of their own. What is connected to "
+                        "the ports is always shown by the service 'Port Overview'. With 'All "
+                        "ports', a 48-port switch creates more than 50 services, which can count "
+                        "towards the license in the commercial editions. After a change, run the "
+                        "service discovery on the switches. For exceptions on individual "
+                        "switches, use the rule 'Instant On port discovery'."
                     ),
                     elements=[
-                        SingleChoiceElement("none", Title("Aus, nur die Übersicht pro Switch")),
+                        SingleChoiceElement("none", Title("Off, only the overview per switch")),
                         SingleChoiceElement(
                             "infrastructure",
-                            Title("Nur Uplinks, Switches und Access Points (empfohlen)"),
+                            Title("Only uplinks, switches and access points (recommended)"),
                         ),
-                        SingleChoiceElement("all_up", Title("Alle belegten Ports")),
-                        SingleChoiceElement("all", Title("Alle Ports, auch freie")),
+                        SingleChoiceElement("all_up", Title("All ports in use")),
+                        SingleChoiceElement("all", Title("All ports, including unused ones")),
                     ],
                     prefill=DefaultValue(DEFAULT_PORTS),
                 ),
@@ -152,11 +152,12 @@ def _form() -> Dictionary:
             "checkmk_url": DictElement(
                 required=detected_url is not None,
                 parameter_form=String(
-                    title=Title("Checkmk-Adresse für Links zwischen Geräten"),
+                    title=Title("Checkmk address for links between devices"),
                     help_text=Help(
-                        "Adresse dieser Checkmk-Instanz im Browser. Wird automatisch erkannt. "
-                        "Eine komplett kopierte Seitenadresse wird von selbst gekürzt. "
-                        "Nur ändern, wenn die Kollegen Checkmk unter einer anderen Adresse öffnen."
+                        "Address of this Checkmk site in the browser. Detected automatically from "
+                        "Checkmk 2.4. "
+                        "If you paste the full address of a page, it is shortened for you. "
+                        "Only change it if your colleagues open Checkmk at a different address."
                     ),
                     prefill=(
                         DefaultValue(detected_url)
@@ -170,45 +171,45 @@ def _form() -> Dictionary:
             ),
             "sites": DictElement(
                 parameter_form=List(
-                    title=Title("Nur diese Standorte (optional)"),
+                    title=Title("Only these sites (optional)"),
                     help_text=Help(
-                        "Namen wie im Portal. Ohne Angabe werden alle Standorte überwacht, "
-                        "die das Konto sieht."
+                        "Names as in the portal. If left empty, all sites that the account can "
+                        "see are monitored."
                     ),
                     element_template=String(custom_validate=not_empty),
                 ),
             ),
             "client_names": DictElement(
                 parameter_form=BooleanChoice(
-                    title=Title("Namen der Geräte an den Switchports anzeigen (optional)"),
+                    title=Title("Show the names of devices on the switch ports (optional)"),
                     help_text=Help(
-                        "Die Namen können Personennamen enthalten. Vorher mit dem Kunden klären. "
-                        "Ohne diese Option wird nur die Anzahl angezeigt."
+                        "The names can contain names of people. Check with the customer first. "
+                        "Without this option, only the number is shown."
                     ),
                     prefill=DefaultValue(True),
                 ),
             ),
             "client_ips": DictElement(
                 parameter_form=BooleanChoice(
-                    title=Title("IP-Adressen der Geräte an den Switchports anzeigen (optional)"),
+                    title=Title("Show the IP addresses of devices on the switch ports (optional)"),
                     help_text=Help(
-                        "Das Portal kennt die Adresse nicht von jedem kabelgebundenen Gerät. "
-                        "Fehlen Name und Adresse, erscheint die MAC-Adresse. Auch IP- und "
-                        "MAC-Adressen können personenbezogen sein, vorher mit dem Kunden klären."
+                        "The portal does not know the address of every wired device. "
+                        "If name and address are missing, the MAC address appears. IP and MAC "
+                        "addresses can be personal data as well, check with the customer first."
                     ),
                     prefill=DefaultValue(True),
                 ),
             ),
             "clients": DictElement(
                 parameter_form=BooleanChoice(
-                    title=Title("Verbundene Clients zählen (optional, Vorgabe: ja)"),
-                    help_text=Help("Kostet eine zusätzliche Abfrage pro Standort."),
+                    title=Title("Count connected clients (optional, default: yes)"),
+                    help_text=Help("Requires one additional request per site."),
                     prefill=DefaultValue(True),
                 ),
             ),
             "timeout": DictElement(
                 parameter_form=Integer(
-                    title=Title("Zeitlimit pro Abfrage (optional, Vorgabe: 20 s)"),
+                    title=Title("Timeout per request (optional, default: 20 s)"),
                     unit_symbol="s",
                     prefill=DefaultValue(20),
                     custom_validate=(validators.NumberInRange(min_value=1, max_value=120),),

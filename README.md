@@ -1,21 +1,27 @@
 # Monitor HPE Instant On with Checkmk
 
-An read-only Checkmk plugin for sites, access points and switches in the HPE Networking Instant On cloud portal.
+Unofficial, read-only Checkmk plugin for sites, access points and switches in the HPE Networking Instant On cloud portal.
 
-Version 0.9.1, for Checkmk 2.3 or newer. Each customer takes four steps.
+Version 0.10.0, for Checkmk 2.3 or newer. Each customer takes four steps.
 
-> **Note:** The setup rule and many service messages are currently in German. This guide gives the German label in parentheses where you need it.
+## Download
+
+**[⬇ Download instant_on-0.10.0.mkp](https://github.com/gadzilla-dev/checkmk-instant-on/releases/download/v0.10.0/instant_on-0.10.0.mkp)**
+
+All versions are on the [releases page](https://github.com/gadzilla-dev/checkmk-instant-on/releases). To install the package, see [For administrators](#for-administrators).
+
+![Example output for a switch and an access point](docs/services.png)
 
 ## Set up a new customer
 
-**1. Create a portal account.** Register a separate account for Checkmk at `portal.instant-on.hpe.com`, without two-factor authentication. Then add it to each of the customer's sites in the site's account management (**Standort > Verwaltungskonten** in the German portal) with the view-only role (**Zuschauer**).
+**1. Create a portal account.** Register a separate account for Checkmk at `portal.instant-on.hpe.com`, without two-factor authentication. Then add it to each of the customer's sites in the site's account management with the view-only role.
 
 **2. Create the portal host.** Create a host in the customer's folder, for example `customer-instant-on-portal`:
 
 - **IP address family:** No IP
 - **Checkmk agent / API integrations:** Configured API integrations, no Checkmk agent
 
-**3. Create the rule.** Open **Setup > Agents > VM, cloud, container > HPE Networking Instant On** and click **Add rule**. Enter the email address (**E-Mail-Adresse des Portal-Kontos**) and password (**Passwort**), then select the portal host under **Explicit hosts** at the bottom. Everything else is prefilled.
+**3. Create the rule.** Open **Setup > Agents > VM, cloud, container > HPE Networking Instant On** and click **Add rule**. Enter the email address and password, then select the portal host under **Explicit hosts** at the bottom. Everything else is prefilled.
 
 **4. Add the devices.** Run the service discovery on the portal host and activate the changes. The access points and switches are then added like this:
 
@@ -26,7 +32,7 @@ Version 0.9.1, for Checkmk 2.3 or newer. Each customer takes four steps.
 
 If a customer's sites have their own folders in Checkmk, each site gets its own portal host and its own rule. The portal account stays the same.
 
-| Folder | Portal host | Rule: only these sites (**Nur diese Standorte**) |
+| Folder | Portal host | Rule: **Only these sites** |
 |---|---|---|
 | Customer Berlin | `customer-berlin-instant-on-portal` | Berlin |
 | Customer Hamburg | `customer-hamburg-instant-on-portal` | Hamburg |
@@ -48,7 +54,7 @@ Write the site name exactly as in the portal, and select only the matching porta
 | Port Overview | Switch | Always OK. The details show what is connected to the ports in use and list the free ones |
 | Port … | Switch | CRIT on a loop or if the link to an uplink or Instant On device goes down. WARN on a changed speed, flapping or an uplink below 1 Gbit/s |
 
-By default, uplinks and ports to other Instant On devices are monitored individually. In the rule with the portal account, the option **Switchports einzeln überwachen** (monitor switch ports individually) lets you turn this off or extend it to all ports in use or to every port. The overview per switch remains in any case.
+By default, uplinks and ports to other Instant On devices are monitored individually. In the rule with the portal account, the option **Monitor switch ports individually** lets you turn this off or extend it to all ports in use or to every port. The overview per switch remains in any case.
 
 After a change, run the service discovery on the switches. When turning it off, use **Remove vanished services**. To make an exception for individual switches, use the rule **Instant On port discovery**.
 
@@ -56,29 +62,31 @@ On ports with computers, phones and the like, a link that is down stays OK, beca
 
 ## If there is a problem
 
-The service details explain the meaning (**Bedeutung**), the impact (**Auswirkung**) and the next steps (**Was tun**). If the portal cannot be queried at all, the explanation is in the **Check_MK** service of the portal host. You can add your own notes, such as a contact or the location in the building, in the **Instant On …** rules under **Note for the operator**.
+The service details explain the **Meaning**, the **Impact** and the next steps under **What to do**. If the portal cannot be queried at all, the explanation is in the **Check_MK** service of the portal host. You can add your own notes, such as a contact or the location in the building, in the **Instant On …** rules under **Note for the operator**.
 
 If a switch fails, the devices behind it only go to WARN and name it as the cause. The switch itself is CRIT and lists what is offline along with it. So always start with the CRIT.
+
+![Example of an outage: the switch is CRIT, the access point behind it only WARN](docs/outage.png)
 
 The link icon after a device name opens the host of that device.
 
 ## For administrators
 
-**Installation:** In the commercial editions, use **Setup > Maintenance > Extension packages**. Otherwise, run this as the site user:
+**Installation:** Download the [MKP package](https://github.com/gadzilla-dev/checkmk-instant-on/releases/download/v0.10.0/instant_on-0.10.0.mkp). In the commercial editions, upload it under **Setup > Maintenance > Extension packages**. Otherwise, run this as the site user:
 
 ```bash
-mkp add instant_on-0.9.1.mkp
-mkp enable instant_on 0.9.1
+mkp add instant_on-0.10.0.mkp
+mkp enable instant_on 0.10.0
 ```
 
 **Network:** The site that monitors the portal host needs HTTPS access to `portal.instant-on.hpe.com` and `sso.arubainstanton.com`. A proxy is used if `https_proxy` is set in the site's environment.
 
-**Checkmk address for links** (**Checkmk-Adresse für Links zwischen Geräten**): From Checkmk 2.4, this field fills itself in when you create the rule, using the address at which you have Checkmk open. In 2.3, you enter it by hand. Existing rules pick up the address once you open and save them. If you paste the address of a whole Checkmk page by mistake, the plugin shortens it for you.
+**Checkmk address for links between devices**: From Checkmk 2.4, this field fills itself in when you create the rule, using the address at which you have Checkmk open. In 2.3, you enter it by hand. Existing rules pick up the address once you open and save them. If you paste the address of a whole Checkmk page by mistake, the plugin shortens it for you.
 
 **Good to know:**
 
 - The plugin uses the portal's unofficial API and only reads data. HPE can change or block it at any time, and using it may violate the terms of use.
-- **Host names:** The default `Site_DeviceName` (**Standort_Gerätename**) only protects you as long as site names are unique across all customers. If two devices have the same name, their data ends up on the same host.
+- **Host names:** The default **Site_Device name** only protects you as long as site names are unique across all customers. If two devices have the same name, their data ends up on the same host.
 - The sign-in token is stored for about 30 minutes under `~/tmp/check_mk/instant_on/`, readable only by the site user. If the credentials are rejected, the plugin waits 15 minutes so that the account is not locked. Changing the password lifts this immediately.
 - The plugin remembers the cabling in the same place, so that it still knows which device is behind which one during an outage.
 - By default, only the number of clients is transferred. Optionally, the switch ports also show the names and IP addresses of wired clients. If both are missing, the MAC address appears. The portal does not know the IP address of every device.
