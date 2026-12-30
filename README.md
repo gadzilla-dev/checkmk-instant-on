@@ -5,6 +5,9 @@
 [![Checkmk 2.3 | 2.4 | 2.5](https://img.shields.io/badge/Checkmk-2.3%20%7C%202.4%20%7C%202.5-15D1A0)](https://checkmk.com)
 [![Checkmk Exchange](https://img.shields.io/badge/Checkmk-Exchange-15D1A0)](https://exchange.checkmk.com/p/instant-on)
 [![License: GPLv2](https://img.shields.io/badge/license-GPLv2-orange)](LICENSE)
+[![Released](https://img.shields.io/github/release-date/gadzilla-dev/checkmk-instant-on?label=released)](https://github.com/gadzilla-dev/checkmk-instant-on/releases)
+[![Issues](https://img.shields.io/github/issues/gadzilla-dev/checkmk-instant-on)](https://github.com/gadzilla-dev/checkmk-instant-on/issues)
+![Access: read-only](https://img.shields.io/badge/access-read--only-brightgreen)
 
 Unofficial, read-only Checkmk plugin for sites, access points and switches in the HPE Networking Instant On cloud portal.
 
