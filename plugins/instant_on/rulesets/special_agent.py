@@ -179,6 +179,18 @@ def _form() -> Dictionary:
                     element_template=String(custom_validate=not_empty),
                 ),
             ),
+            "network_map": DictElement(
+                parameter_form=BooleanChoice(
+                    title=Title("Show the devices as a network map (optional)"),
+                    help_text=Help(
+                        "Provides the cabling for the page 'Network topology' in Checkmk. The "
+                        "service 'Instant On Site' then has a link to the map. In distributed "
+                        "monitoring, the map is only available on the Checkmk site that queries "
+                        "the portal. There, the command 'instant_on_parents' is the alternative."
+                    ),
+                    prefill=DefaultValue(True),
+                ),
+            ),
             "client_names": DictElement(
                 parameter_form=BooleanChoice(
                     title=Title("Show the names of devices on the switch ports (optional)"),

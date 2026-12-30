@@ -33,6 +33,9 @@ FORMAT_ERROR = "unexpected format, HPE has probably changed the API"
 AUTH_BACKOFF = 15 * 60  # seconds without a new sign-in after rejected credentials
 RECENT_ALERTS = 24 * 3600  # seconds, how long resolved alerts are still reported
 TOKEN_MARGIN = 120
+MAP_NAME = "instant_on"  # Checkmk shows it as "Topology for Instant_On"
+MAP_EXPIRY = 24 * 3600  # seconds, the map drops a portal host that is not queried anymore
+SLOW_LINK = 1000  # Mbit/s, slower links are highlighted in the map
 
 Json = dict[str, Any]
 
@@ -96,6 +99,14 @@ def parse_arguments(argv: Sequence[str]) -> argparse.Namespace:
         help="Address of the Checkmk site, such as https://monitoring.example.com/mysite.\n"
         "Adds links between the hosts of connected devices.",
     )
+    parser.add_argument(
+        "--portal-host", help="Name of the Checkmk host that queries the portal, for the map"
+    )
+    parser.add_argument(
+        "--network-map",
+        action="store_true",
+        help="Provide the cabling for the page 'Network topology' in Checkmk",
+    )
     parser.add_argument("--timeout", type=int, default=20, help="Timeout per request in seconds")
     parser.add_argument("--no-cache", action="store_true", help="Always sign in, store nothing")
     parser.add_argument(
@@ -156,7 +167,7 @@ class TokenCache:
         if not self._enabled:
             return
         salt = secrets.token_hex(16)
-        self._write(self._path, {**values, "salt": salt, "fingerprint": self._fingerprint(salt)})
+        self.write(self._path, {**values, "salt": salt, "fingerprint": self._fingerprint(salt)})
 
     def load_uplinks(self) -> dict[str, str]:
         """The last known uplink of each device, as {device id: id of the device above it}."""
@@ -170,10 +181,10 @@ class TokenCache:
 
     def save_uplinks(self, uplinks: Mapping[str, str]) -> None:
         if self._enabled:
-            self._write(self._uplinks_path, uplinks)
+            self.write(self._uplinks_path, uplinks)
 
     @staticmethod
-    def _write(path: Path, content: Mapping[str, Any]) -> None:
+    def write(path: Path, content: Mapping[str, Any]) -> None:
         try:
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
             fd, tmp_name = tempfile.mkstemp(dir=path.parent)  # created with mode 0600
@@ -726,6 +737,115 @@ def add_links(
             port["neighbor_url"] = urls.get(port["neighbor_id"])
 
 
+# ------------------------------------------------------------------------- network map
+
+
+def _mbps(speed: Any) -> int | None:
+    """'mbps100' -> 100, 'gbps2_5' -> 2500, 'gbps10' -> 10000"""
+    if match := re.fullmatch(r"(mbps|gbps)(\d+(?:[._]\d+)?)", str(speed).lower()):
+        value = float(match[2].replace("_", "."))
+        return int(value * (1000 if match[1] == "gbps" else 1))
+    return None
+
+
+def _quickinfo(*rows: tuple[str, Any]) -> Json:
+    shown = [{"name": name, "value": str(value)} for name, value in rows if value is not None]
+    return {"tooltip": {"quickinfo": shown}}
+
+
+def build_map(
+    portal_host: str,
+    sites: Sequence[Json],
+    devices: Sequence[Json],
+    names: Sequence[str],
+    uplinks: Mapping[str, str],
+) -> Json:
+    """The devices and their cabling, with the portal host at the top."""
+    hosts = {device["id"]: name for name, device in zip(names, devices)}
+    objects = {
+        portal_host: {
+            "name": portal_host,
+            "link": {"core": portal_host},
+            "metadata": _quickinfo(("Sites", ", ".join(str(s["name"]) for s in sites))),
+        }
+    }
+    connections = []
+    for name, device in zip(names, devices):
+        objects[name] = {
+            "name": name,
+            "link": {"core": name},
+            "metadata": _quickinfo(
+                ("Site", device["site"]),
+                ("Model", device["model"]),
+                ("IP", device["ip"]),
+                ("Clients", device["clients"]),
+            ),
+        }
+        above = hosts.get(uplinks.get(device["id"]))
+        if above is None or above == name:
+            connections.append([[portal_host, name], {}])
+            continue
+        speed = _mbps(device["uplink_speed"])
+        details = _quickinfo(
+            ("Connection", f"{above} - {name}"),
+            ("Port", device["uplink_port"]),
+            ("Speed", f"{speed} Mbit/s" if speed else None),
+        )
+        if speed and speed < SLOW_LINK:
+            details["line_config"] = {"color": "#ffa800", "thickness": 3}
+        connections.append([[above, name], details])
+    return {"version": 1, "name": MAP_NAME, "objects": objects, "connections": connections}
+
+
+def update_map(portal_host: str, content: Json | None) -> None:
+    """Combine the maps of all portal hosts of this Checkmk site. None removes this host's."""
+    if not (root := os.environ.get("OMD_ROOT")):
+        return
+    parts_dir = Path(root, "tmp/check_mk/instant_on/map")
+    own_part = parts_dir / f"{hashlib.sha256(portal_host.encode()).hexdigest()[:16]}.json"
+    if content is None:
+        if not own_part.exists():
+            return
+        own_part.unlink(missing_ok=True)
+    else:
+        TokenCache.write(own_part, content)
+
+    objects: Json = {}
+    connections: list[Any] = []
+    for part in sorted(parts_dir.glob("*.json")):
+        try:
+            if time.time() - part.stat().st_mtime > MAP_EXPIRY:
+                part.unlink(missing_ok=True)
+                continue
+            data = json.loads(part.read_text())
+        except (OSError, ValueError):
+            continue
+        objects.update(data["objects"])
+        connections += data["connections"]
+
+    # Other tools for this page point the link "default" to a folder of their own as well.
+    data_dir = Path(root, "var/check_mk/topology/data")
+    target = data_dir / "default" / f"data_{MAP_NAME}.json"
+    try:
+        if not objects:
+            target.unlink(missing_ok=True)
+            return
+        if not (data_dir / "default").exists():
+            (data_dir / MAP_NAME).mkdir(parents=True, exist_ok=True)
+            (data_dir / "default").unlink(missing_ok=True)  # link to a deleted folder
+            (data_dir / "default").symlink_to(MAP_NAME)
+        combined = {
+            "version": 1,
+            "name": MAP_NAME,
+            "objects": objects,
+            "connections": connections,
+        }
+        if not target.exists() or json.loads(target.read_text()) != combined:
+            TokenCache.write(target, combined)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot write the network map: {exc}", file=sys.stderr)
+
+
 def show_alerts(client: InstantOnClient, wanted: Sequence[str]) -> None:
     names = {name.casefold() for name in wanted}
     result = []
@@ -752,9 +872,8 @@ def show_alerts(client: InstantOnClient, wanted: Sequence[str]) -> None:
 
 
 def write_output(
-    sites: Sequence[Json], devices: Sequence[Json], scheme: str, base_url: str | None
+    sites: Sequence[Json], devices: Sequence[Json], names: Sequence[str], base_url: str | None
 ) -> None:
-    names = assign_host_names(devices, scheme)
     if base_url:
         add_links(sites, devices, names, base_url)
     print("<<<instant_on_sites:sep(0)>>>")
@@ -791,7 +910,21 @@ def main(argv: Sequence[str]) -> int:
     known = cache.load_uplinks()
     if (uplinks := add_causes(sites, devices, known)) != known:
         cache.save_uplinks(uplinks)
-    write_output(sites, devices, args.host_names, args.checkmk_url)
+    names = assign_host_names(devices, args.host_names)
+    if args.portal_host:
+        content = None
+        if args.network_map:
+            content = build_map(args.portal_host, sites, devices, names, uplinks)
+            if args.checkmk_url:
+                query = {
+                    "host_regex": f"^{re.escape(args.portal_host)}$",
+                    "topology_mesh_depth": 20,
+                }
+                page = quote(f"network_topology.py?{urlencode(query)}", safe="")
+                for site in sites:
+                    site["map_url"] = f"{args.checkmk_url}/check_mk/index.py?start_url={page}"
+        update_map(args.portal_host, content)
+    write_output(sites, devices, names, args.checkmk_url)
     return 0
 
 

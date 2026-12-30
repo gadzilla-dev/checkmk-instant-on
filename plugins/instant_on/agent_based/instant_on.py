@@ -154,8 +154,7 @@ HINTS: Mapping[str, tuple[str, str, Sequence[str]]] = {
             "Check whether the connected device has power and is switched on.",
             "Check the cable at both ends and replace it as a test.",
             "Test another switch port.",
-            "If the device was removed on purpose, run the service discovery for this host "
-            "again.",
+            "If the device was removed on purpose, run the service discovery for this host again.",
         ),
     ),
     "speed_changed": (
@@ -171,12 +170,10 @@ HINTS: Mapping[str, tuple[str, str, Sequence[str]]] = {
         "An access point, switch or uplink is connected at less than 1 Gbit/s.",
         "This is not an outage, but all devices behind it share the slow connection.",
         (
-            "Replace the patch cables at both ends. They must be at least Cat 5e with eight "
-            "wires.",
+            "Replace the patch cables at both ends. They must be at least Cat 5e with eight wires.",
             "Have the wall socket tested, often a wire is broken or not connected.",
             "Test another switch port.",
-            "If the other end is slow on purpose, adjust the state in the rule 'Instant On "
-            "port'.",
+            "If the other end is slow on purpose, adjust the state in the rule 'Instant On port'.",
         ),
     ),
 }
@@ -391,6 +388,8 @@ def _check_site(item: str, params: Mapping[str, Any], section: Mapping[str, Sect
 
 def check_site(item: str, params: Mapping[str, Any], section: Mapping[str, Section]) -> CheckResult:
     yield from _with_guidance(params, _check_site(item, params, section))
+    if item in section and (url := section[item].get("map_url")):
+        yield Result(state=State.OK, summary=f"Network map{_link(url)}")
     # Last, because the lists can be long.
     alerts = section[item].get("alerts", []) if item in section else []
     # Active ones first, then the most recent.

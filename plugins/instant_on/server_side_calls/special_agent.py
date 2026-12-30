@@ -23,11 +23,12 @@ class Params(BaseModel):
     clients: bool = True
     client_names: bool = False
     client_ips: bool = False
+    network_map: bool = False
     checkmk_url: str | None = None
     timeout: int = 20
 
 
-def commands(params: Params, _host_config: HostConfig) -> Iterator[SpecialAgentCommand]:
+def commands(params: Params, host_config: HostConfig) -> Iterator[SpecialAgentCommand]:
     # The secret is passed as a password store reference, never in plain text.
     args: list[str | Secret] = [
         "--username", params.username,
@@ -35,6 +36,7 @@ def commands(params: Params, _host_config: HostConfig) -> Iterator[SpecialAgentC
         "--host-names", params.host_names,
         "--ports", params.ports,
         "--timeout", str(params.timeout),
+        "--portal-host", host_config.name,
     ]  # fmt: skip
     for site in params.sites:
         args += ["--site", site]
@@ -46,6 +48,8 @@ def commands(params: Params, _host_config: HostConfig) -> Iterator[SpecialAgentC
         args.append("--client-ips")
     if params.checkmk_url:
         args += ["--checkmk-url", params.checkmk_url]
+    if params.network_map:
+        args.append("--network-map")
     yield SpecialAgentCommand(command_arguments=args)
 
 

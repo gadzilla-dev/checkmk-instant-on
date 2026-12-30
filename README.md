@@ -1,16 +1,24 @@
 # Monitor HPE Instant On with Checkmk
 
+[![Version](https://img.shields.io/github/v/release/gadzilla-dev/checkmk-instant-on?label=version&color=informational)](https://github.com/gadzilla-dev/checkmk-instant-on/releases)
+[![Downloads](https://img.shields.io/github/downloads/gadzilla-dev/checkmk-instant-on/total?label=downloads&color=success)](https://github.com/gadzilla-dev/checkmk-instant-on/releases)
+[![Checkmk 2.3 | 2.4 | 2.5](https://img.shields.io/badge/Checkmk-2.3%20%7C%202.4%20%7C%202.5-15D1A0)](https://checkmk.com)
+[![Checkmk Exchange](https://img.shields.io/badge/Checkmk-Exchange-15D1A0)](https://exchange.checkmk.com/p/instant-on)
+[![License: GPLv2](https://img.shields.io/badge/license-GPLv2-orange)](LICENSE)
+
 Unofficial, read-only Checkmk plugin for sites, access points and switches in the HPE Networking Instant On cloud portal.
 
-Version 0.10.0, for Checkmk 2.3 or newer. Each customer takes four steps.
+Version 0.11.0, for Checkmk 2.3 or newer. Each customer takes four steps.
 
 ## Download
 
-**[⬇ Download instant_on-0.10.0.mkp](https://github.com/gadzilla-dev/checkmk-instant-on/releases/download/v0.10.0/instant_on-0.10.0.mkp)**
+**[⬇ Download instant_on-0.11.0.mkp](https://github.com/gadzilla-dev/checkmk-instant-on/releases/download/v0.11.0/instant_on-0.11.0.mkp)**
 
 All versions are on the [releases page](https://github.com/gadzilla-dev/checkmk-instant-on/releases). To install the package, see [For administrators](#for-administrators).
 
-![Example output for a switch and an access point](docs/services.png)
+![Services of a switch in Checkmk](docs/services.png)
+
+*Names, serial numbers and addresses in the screenshots are examples.*
 
 ## Set up a new customer
 
@@ -22,6 +30,8 @@ All versions are on the [releases page](https://github.com/gadzilla-dev/checkmk-
 - **Checkmk agent / API integrations:** Configured API integrations, no Checkmk agent
 
 **3. Create the rule.** Open **Setup > Agents > VM, cloud, container > HPE Networking Instant On** and click **Add rule**. Enter the email address and password, then select the portal host under **Explicit hosts** at the bottom. Everything else is prefilled.
+
+![The rule HPE Networking Instant On](docs/rule.png)
 
 **4. Add the devices.** Run the service discovery on the portal host and activate the changes. The access points and switches are then added like this:
 
@@ -60,6 +70,20 @@ After a change, run the service discovery on the switches. When turning it off, 
 
 On ports with computers, phones and the like, a link that is down stays OK, because these devices are switched off regularly. Keep in mind that a 48-port switch can create more than 50 services this way and that commercial licenses count services. All states and thresholds can be configured by rule.
 
+## Network map
+
+Tick **Show the devices as a network map** in the rule with the portal account. The service **Instant On Site …** then has a link to a map of the devices and their cabling. Links below 1 Gbit/s are highlighted. Hover over a device or a line for details.
+
+![Network map with switches and access points](docs/map.png)
+
+**As a dashboard:** Add an element **Custom URL** with this address, adapted to your portal host:
+
+```
+network_topology.py?host_regex=customer-instant-on-portal$&topology_mesh_depth=20
+```
+
+In distributed monitoring, the map is only available on the Checkmk site that queries the portal. The alternative there is the command `instant_on_parents`, which the package installs for the site user. It sets the **Parents** of the hosts from the cabling, so that they appear under **Monitor > Overview > Parent / Child topology**. This also affects notifications: devices behind a host that is DOWN count as unreachable. Without `--apply`, it only shows what it would change. Parents that were set by hand are kept.
+
 ## If there is a problem
 
 The service details explain the **Meaning**, the **Impact** and the next steps under **What to do**. If the portal cannot be queried at all, the explanation is in the **Check_MK** service of the portal host. You can add your own notes, such as a contact or the location in the building, in the **Instant On …** rules under **Note for the operator**.
@@ -72,11 +96,11 @@ The link icon after a device name opens the host of that device.
 
 ## For administrators
 
-**Installation:** Download the [MKP package](https://github.com/gadzilla-dev/checkmk-instant-on/releases/download/v0.10.0/instant_on-0.10.0.mkp). In the commercial editions, upload it under **Setup > Maintenance > Extension packages**. Otherwise, run this as the site user:
+**Installation:** Download the [MKP package](https://github.com/gadzilla-dev/checkmk-instant-on/releases/download/v0.11.0/instant_on-0.11.0.mkp). In the commercial editions, upload it under **Setup > Maintenance > Extension packages**. Otherwise, run this as the site user:
 
 ```bash
-mkp add instant_on-0.10.0.mkp
-mkp enable instant_on 0.10.0
+mkp add instant_on-0.11.0.mkp
+mkp enable instant_on 0.11.0
 ```
 
 **Network:** The site that monitors the portal host needs HTTPS access to `portal.instant-on.hpe.com` and `sso.arubainstanton.com`. A proxy is used if `https_proxy` is set in the site's environment.
